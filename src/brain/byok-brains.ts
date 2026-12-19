@@ -369,3 +369,117 @@ export class AnthropicVisionBrain {
     }
   }
 }
+
+/**
+ * Fetches live available model IDs from the selected API Brain provider
+ * so users can pick any new model (or still type any custom model ID manually).
+ */
+export async function fetchAvailableBrainModels(
+  brainMode: string,
+  creds: {
+    openaiApiKey: string | null;
+    anthropicApiKey: string | null;
+    openRouterApiKey: string | null;
+    geminiApiKey: string | null;
+    customApiKey: string | null;
+    customBaseUrl: string;
+  }
+): Promise<{ models: string[]; error?: string }> {
+  try {
+    if (brainMode === 'openai-api') {
+      if (!creds.openaiApiKey) return { models: [], error: 'Add OpenAI API key first' };
+      const res = await fetch('https://api.openai.com/v1/models', {
+        headers: { Authorization: `Bearer ${creds.openaiApiKey}` }
+      });
+      if (!res.ok) return { models: [], error: `OpenAI HTTP ${res.status}` };
+      const json = (await res.json()) as { data?: Array<{ id?: string }> };
+      const ids = (json.data ?? [])
+        .map((m) => m.id ?? '')
+        .filter(
+          (id) =>
+            /^(gpt-|o1|o3|o4|chatgpt-)/i.test(id) &&
+            !/audio|realtime|tts|whisper|embedding|dall-e|moderation|transcribe|search/i.test(id)
+        )
+        .sort()
+        .reverse();
+      return { models: ids.slice(0, 80) };
+    }
+
+    if (brainMode === 'claude-api') {
+      if (!creds.anthropicApiKey) return { models: [], error: 'Add Anthropic API key first' };
+      const res = await fetch('https://api.anthropic.com/v1/models?limit=100', {
+        headers: {
+          'x-api-key': creds.anthropicApiKey,
+          'anthropic-version': '2023-06-01'
+        }
+      });
+      if (!res.ok) return { models: [], error: `Anthropic HTTP ${res.status}` };
+      const json = (await res.json()) as { data?: Array<{ id?: string }> };
+      const ids = (json.data ?? []).map((m) => m.id ?? '').filter(Boolean);
+      return { models: ids };
+    }
+
+    if (brainMode === 'openrouter-api') {
+      const headers: Record<string, string> = {};
+      if (creds.openRouterApiKey) headers.Authorization = `Bearer ${creds.openRouterApiKey}`;
+      const res = await fetch('https://openrouter.ai/api/v1/models', { headers });
+      if (!res.ok) return { models: [], error: `OpenRouter HTTP ${res.status}` };
+      const json = (await res.json()) as {
+        data?: Array<{ id?: string; architecture?: { input_modalities?: string[]; modality?: string } }>;
+      };
+      const all = json.data ?? [];
+      const vision = all.filter(
+        (m) =>
+          Array.isArray(m.architecture?.input_modalities)
+            ? m.architecture!.input_modalities!.includes('image')
+            : typeof m.architecture?.modality === 'string' && m.architecture.modality.includes('image')
+      );
+      const list = (vision.length > 0 ? vision : all)
+        .map((m) => m.id ?? '')
+        .filter(Boolean)
+        .slice(0, 150);
+      return { models: list };
+    }
+
+    if (brainMode === 'gemini-vision') {
+      if (!creds.geminiApiKey) return { models: [], error: 'Add Gemini API key first' };
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(creds.geminiApiKey)}`
+      );
+      if (!res.ok) return { models: [], error: `Gemini HTTP ${res.status}` };
+      const json = (await res.json()) as {
+        models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+      };
+      const ids = (json.models ?? [])
+        .filter(
+          (m) =>
+            typeof m.name === 'string' &&
+            Array.isArray(m.supportedGenerationMethods) &&
+            m.supportedGenerationMethods.includes('generateContent') &&
+            !/embedding|tts|imagen|veo|live/i.test(m.name)
+        )
+        .map((m) => m.name!.replace(/^models\//, ''))
+        .sort()
+        .reverse();
+      return { models: ids };
+    }
+
+    if (brainMode === 'custom-api') {
+      const base = creds.customBaseUrl.replace(/\/+$/, '');
+      const headers: Record<string, string> = {};
+      if (creds.customApiKey) headers.Authorization = `Bearer ${creds.customApiKey}`;
+      const res = await fetch(`${base}/models`, { headers });
+      if (!res.ok) return { models: [], error: `Endpoint HTTP ${res.status}` };
+      const json = (await res.json()) as { data?: Array<{ id?: string }>; models?: Array<{ name?: string }> };
+      const ids =
+        json.data?.map((m) => m.id ?? '').filter(Boolean) ??
+        json.models?.map((m) => m.name ?? '').filter(Boolean) ??
+        [];
+      return { models: ids };
+    }
+
+    return { models: [] };
+  } catch (err) {
+    return { models: [], error: err instanceof Error ? err.message : String(err) };
+  }
+}

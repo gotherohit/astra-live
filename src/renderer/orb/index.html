@@ -289,8 +289,13 @@
                   id="brain-model-input"
                   class="glass-input"
                   type="text"
-                  placeholder="Model ID (e.g. claude-sonnet-4-5)"
+                  list="brain-model-list"
+                  placeholder="Pick fetched model or type any model ID…"
                 />
+                <datalist id="brain-model-list"></datalist>
+                <button id="btn-brain-model-fetch" class="mini-pill" type="button" title="Fetch live models from provider API">
+                  ↻ Fetch
+                </button>
                 <button id="btn-brain-model-save" class="mini-pill accent" type="button">Save</button>
               </div>
             </div>

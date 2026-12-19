@@ -1,5 +1,14 @@
 import { BrowserWindow, screen } from 'electron';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
+
+function getAppIconPath(): string | undefined {
+  const candidates = [
+    path.join(__dirname, '..', '..', 'assets', 'icon.ico'),
+    path.join(process.resourcesPath ?? '', 'assets', 'icon.ico')
+  ];
+  return candidates.find((p) => p && fs.existsSync(p));
+}
 
 const CAPSULE_IDLE_WIDTH = 448;
 const CAPSULE_IDLE_HEIGHT = 86;
@@ -98,6 +107,7 @@ export class WindowManager {
       y,
       width: CAPSULE_IDLE_WIDTH,
       height: CAPSULE_IDLE_HEIGHT,
+      icon: getAppIconPath(),
       transparent: true,
       frame: false,
       resizable: true,
@@ -268,6 +278,7 @@ export class WindowManager {
       height: 520,
       minWidth: 620,
       minHeight: 400,
+      icon: getAppIconPath(),
       title: 'Astra Live — Session History',
       backgroundColor: '#0b0f1a',
       autoHideMenuBar: true,
@@ -306,6 +317,7 @@ export class WindowManager {
       y,
       width,
       height,
+      icon: getAppIconPath(),
       transparent: true,
       frame: false,
       resizable: false,

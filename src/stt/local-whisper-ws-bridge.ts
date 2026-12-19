@@ -124,6 +124,7 @@ export class LocalWhisperWsBridge {
     let lastPartialAt = 0;
     let partialInFlight = false;
     let lastPartialText = '';
+    let utteranceSeq = 0;
 
     const resetBuffer = () => {
       preRoll = [];
@@ -133,6 +134,7 @@ export class LocalWhisperWsBridge {
       trailingSilenceMs = 0;
       inSpeech = false;
       lastPartialText = '';
+      utteranceSeq++;
     };
 
     const sendJson = (payload: Record<string, unknown>) => {
@@ -145,7 +147,7 @@ export class LocalWhisperWsBridge {
       }
     };
 
-    const transcribeSnapshot = async (pcm: Uint8Array, isFinal: boolean) => {
+    const transcribeSnapshot = async (pcm: Uint8Array, isFinal: boolean, seq: number) => {
       const client = new SttFallbackClient({
         backend: 'whisper-local',
         whisperServerUrl: this.whisperServerUrl,
@@ -157,7 +159,7 @@ export class LocalWhisperWsBridge {
         if (isFinal) {
           console.log(`[WhisperWS] Final: "${text}"`);
           sendJson({ type: 'final', text, is_final: true });
-        } else if (text !== lastPartialText) {
+        } else if (seq === utteranceSeq && text !== lastPartialText) {
           lastPartialText = text;
           sendJson({ type: 'partial', text });
         }
@@ -226,8 +228,9 @@ export class LocalWhisperWsBridge {
       if (shouldFlush) {
         if (speechMs >= this.opts.minSpeechMs && totalBytes > 0) {
           const merged = Buffer.concat(chunks, totalBytes);
+          const seq = utteranceSeq;
           resetBuffer();
-          void transcribeSnapshot(merged, true);
+          void transcribeSnapshot(merged, true, seq);
         } else {
           resetBuffer();
         }
@@ -243,8 +246,9 @@ export class LocalWhisperWsBridge {
       ) {
         lastPartialAt = now;
         partialInFlight = true;
+        const seq = utteranceSeq;
         const snapshot = Buffer.concat(chunks, totalBytes);
-        void transcribeSnapshot(snapshot, false).finally(() => {
+        void transcribeSnapshot(snapshot, false, seq).finally(() => {
           partialInFlight = false;
         });
       }

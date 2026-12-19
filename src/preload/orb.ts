@@ -25,6 +25,7 @@ export interface AstraOrbAPI {
   updateSettings: (partial: Partial<AppSettings>) => void;
   saveApiKey: (req: SetupKeyRequest) => Promise<LiveStatus>;
   saveEndpointConfig: (update: EndpointConfigUpdate) => Promise<LiveStatus>;
+  fetchBrainModels: (brainMode: AppSettings['brainMode']) => Promise<{ models: string[]; error?: string }>;
   controlLocalWhisper: (action: 'start' | 'stop' | 'probe') => Promise<LiveStatus>;
   installLocalWhisper: (model: WhisperModelId) => Promise<LiveStatus>;
   pickWhisperDir: () => Promise<LiveStatus>;
@@ -52,6 +53,7 @@ const api: AstraOrbAPI = {
   updateSettings: (partial) => ipcRenderer.send(IPC.ORB_UPDATE_SETTINGS, partial),
   saveApiKey: (req) => ipcRenderer.invoke(IPC.ORB_SAVE_API_KEY, req),
   saveEndpointConfig: (update) => ipcRenderer.invoke(IPC.ORB_SAVE_ENDPOINT_CONFIG, update),
+  fetchBrainModels: (brainMode) => ipcRenderer.invoke(IPC.ORB_FETCH_BRAIN_MODELS, brainMode),
   controlLocalWhisper: (action) => ipcRenderer.invoke(IPC.ORB_LOCAL_WHISPER_CONTROL, action),
   installLocalWhisper: (model) => ipcRenderer.invoke(IPC.ORB_LOCAL_WHISPER_INSTALL, model),
   pickWhisperDir: () => ipcRenderer.invoke(IPC.ORB_PICK_WHISPER_DIR),

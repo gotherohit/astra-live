@@ -1,4 +1,5 @@
 import { app, dialog, ipcMain } from 'electron';
+import { fetchAvailableBrainModels } from '../brain/byok-brains';
 import { checkCodexLoginStatus, runCodexLogin } from '../brain/codex-brain';
 import { LiveSessionManager } from '../brain/live-session';
 import { ScreenCaptureService } from '../capture/screen';
@@ -287,6 +288,11 @@ class AstraLiveApp {
         ttlMs: 1800
       });
       return this.getStatus();
+    });
+
+    ipcMain.handle(IPC.ORB_FETCH_BRAIN_MODELS, async (_event, brainMode: AppSettings['brainMode']) => {
+      this.creds = loadAstraCredentials();
+      return fetchAvailableBrainModels(brainMode, this.creds);
     });
 
     ipcMain.handle(IPC.ORB_DOWNLOAD_UPDATE, async () => {

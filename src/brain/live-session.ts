@@ -91,6 +91,8 @@ export class LiveSessionManager {
   private activeCallId: string | null = null;
   private voiceRepliesEnabled = false;
   private textBuffer = '';
+  private lastSpokenNorm = '';
+  private lastSpokenAt = 0;
 
   constructor(deps: LiveSessionDeps) {
     this.deps = deps;
@@ -550,6 +552,15 @@ export class LiveSessionManager {
       this.deps.onStateChange('listening', `Listening (${earLabel})…`);
       return;
     }
+
+    // Deduplicate identical repeated voice transcripts within 4 seconds (e.g. "Open, Chrome." / "Open Chrome.")
+    const norm = clean.toLowerCase().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim();
+    const now = Date.now();
+    if (norm && norm === this.lastSpokenNorm && now - this.lastSpokenAt < 4000) {
+      return;
+    }
+    this.lastSpokenNorm = norm;
+    this.lastSpokenAt = now;
 
     this.deps.overlay.showCaption({
       text: `Heard: "${clean.slice(0, 90)}"`,

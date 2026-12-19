@@ -8,6 +8,8 @@ directories:
 
 files:
   - dist/**/*
+  - assets/icon.ico
+  - assets/icon.png
   - package.json
   - "!dist/renderer/**/*.map"
 
@@ -15,7 +17,7 @@ asarUnpack:
   - "**/node_modules/koffi/**"
 
 win:
-  signAndEditExecutable: false
+  signAndEditExecutable: true
   icon: assets/icon.ico
   target:
     - target: nsis
@@ -30,6 +32,7 @@ nsis:
   createStartMenuShortcut: true
   shortcutName: Astra Live
   runAfterFinish: true
+  include: assets/installer.nsh
   installerIcon: assets/icon.ico
   uninstallerIcon: assets/icon.ico
   installerHeaderIcon: assets/icon.ico

@@ -81,6 +81,8 @@ const brainModelBox = document.getElementById('brain-model-box') as HTMLElement;
 const customUrlRow = document.getElementById('custom-url-row') as HTMLElement;
 const brainBaseUrlInput = document.getElementById('brain-baseurl-input') as HTMLInputElement;
 const brainModelInput = document.getElementById('brain-model-input') as HTMLInputElement;
+const brainModelList = document.getElementById('brain-model-list') as HTMLDataListElement;
+const btnBrainModelFetch = document.getElementById('btn-brain-model-fetch') as HTMLButtonElement;
 const btnBrainModelSave = document.getElementById('btn-brain-model-save') as HTMLButtonElement;
 
 const keyPanel = document.getElementById('key-panel') as HTMLElement;
@@ -394,11 +396,12 @@ function renderSettings(status: LiveStatus): void {
     btnBrainKey.disabled = false;
   }
 
-  // Model / Base URL inputs for API Brains
+  // Model / Base URL inputs for ALL API Brains (OpenAI, Claude, OpenRouter, Gemini Vision, Custom)
   const showModelBox =
     brain === 'openai-api' ||
     brain === 'claude-api' ||
     brain === 'openrouter-api' ||
+    brain === 'gemini-vision' ||
     brain === 'custom-api';
   brainModelBox.classList.toggle('hidden', !showModelBox);
   customUrlRow.classList.toggle('hidden', brain !== 'custom-api');
@@ -412,7 +415,9 @@ function renderSettings(status: LiveStatus): void {
             ? cfg.claudeBrainModel
             : brain === 'openrouter-api'
               ? cfg.openRouterModel
-              : cfg.customModel;
+              : brain === 'gemini-vision'
+                ? cfg.geminiVisionModel
+                : cfg.customModel;
     }
     if (brain === 'custom-api' && document.activeElement !== brainBaseUrlInput) {
       brainBaseUrlInput.value = cfg.customBaseUrl;
@@ -600,6 +605,34 @@ btnWhisperUrlSave.addEventListener('click', async () => {
   renderStatus(next);
 });
 
+btnBrainModelFetch.addEventListener('click', async () => {
+  const brain = brainSelect.value as BrainMode;
+  btnBrainModelFetch.disabled = true;
+  btnBrainModelFetch.textContent = '…';
+  try {
+    const res = await window.astraOrb.fetchBrainModels(brain);
+    brainModelList.innerHTML = '';
+    for (const id of res.models) {
+      const opt = document.createElement('option');
+      opt.value = id;
+      brainModelList.appendChild(opt);
+    }
+    if (res.models.length > 0) {
+      btnBrainModelFetch.textContent = `${res.models.length} ✓`;
+      brainModelInput.focus();
+    } else {
+      btnBrainModelFetch.textContent = res.error ? 'Err' : '0';
+    }
+    setTimeout(() => {
+      btnBrainModelFetch.textContent = '↻ Fetch';
+      btnBrainModelFetch.disabled = false;
+    }, 2200);
+  } catch {
+    btnBrainModelFetch.textContent = '↻ Fetch';
+    btnBrainModelFetch.disabled = false;
+  }
+});
+
 btnBrainModelSave.addEventListener('click', async () => {
   const brain = brainSelect.value as BrainMode;
   const model = brainModelInput.value.trim();
@@ -608,6 +641,7 @@ btnBrainModelSave.addEventListener('click', async () => {
   if (brain === 'openai-api' && model) update.openaiBrainModel = model;
   else if (brain === 'claude-api' && model) update.claudeBrainModel = model;
   else if (brain === 'openrouter-api' && model) update.openRouterModel = model;
+  else if (brain === 'gemini-vision' && model) update.geminiVisionModel = model;
   else if (brain === 'custom-api') {
     if (model) update.customModel = model;
     if (baseUrl) update.customBaseUrl = baseUrl;

@@ -386,6 +386,7 @@ export function summarizeCredentials(creds: ResolvedCredentials): ProviderConfig
     openaiBrainModel: creds.openaiBrainModel,
     claudeBrainModel: creds.claudeBrainModel,
     openRouterModel: creds.openRouterModel,
+    geminiVisionModel: creds.geminiVisionModel,
     customBaseUrl: creds.customBaseUrl,
     customModel: creds.customModel,
     whisperServerUrl: creds.whisperServerUrl,

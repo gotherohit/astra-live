@@ -12,6 +12,7 @@ export const IPC = {
   ORB_OPEN_HISTORY: 'orb:open-history',
   ORB_SAVE_API_KEY: 'orb:save-api-key',
   ORB_SAVE_ENDPOINT_CONFIG: 'orb:save-endpoint-config',
+  ORB_FETCH_BRAIN_MODELS: 'orb:fetch-brain-models',
   ORB_LOCAL_WHISPER_CONTROL: 'orb:local-whisper-control',
   ORB_LOCAL_WHISPER_INSTALL: 'orb:local-whisper-install',
   ORB_PICK_WHISPER_DIR: 'orb:pick-whisper-dir',
