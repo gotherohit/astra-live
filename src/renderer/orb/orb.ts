@@ -82,6 +82,8 @@ const customUrlRow = document.getElementById('custom-url-row') as HTMLElement;
 const brainBaseUrlInput = document.getElementById('brain-baseurl-input') as HTMLInputElement;
 const fetchedModelsRow = document.getElementById('fetched-models-row') as HTMLElement;
 const brainModelSelect = document.getElementById('brain-model-select') as HTMLSelectElement;
+const btnBrainModelRefresh = document.getElementById('btn-brain-model-refresh') as HTMLButtonElement;
+const customModelRow = document.getElementById('custom-model-row') as HTMLElement;
 const brainModelInput = document.getElementById('brain-model-input') as HTMLInputElement;
 const btnBrainModelFetch = document.getElementById('btn-brain-model-fetch') as HTMLButtonElement;
 const btnBrainModelSave = document.getElementById('btn-brain-model-save') as HTMLButtonElement;
@@ -558,7 +560,9 @@ providerSelect.addEventListener('change', () => {
 brainSelect.addEventListener('change', () => {
   keyPanel.classList.add('hidden');
   fetchedModelsRow.classList.add('hidden');
+  customModelRow.classList.remove('hidden');
   brainModelSelect.innerHTML = '';
+  lastAutoFetchedBrain = null;
   window.astraOrb.updateSettings({ brainMode: brainSelect.value as BrainMode });
 });
 
@@ -637,6 +641,7 @@ let lastAutoFetchedBrain: string | null = null;
 async function triggerFetchBrainModels(brain: BrainMode, silent = false): Promise<void> {
   if (!silent) {
     btnBrainModelFetch.disabled = true;
+    btnBrainModelRefresh.disabled = true;
     btnBrainModelFetch.textContent = '…';
   }
   try {
@@ -644,41 +649,67 @@ async function triggerFetchBrainModels(brain: BrainMode, silent = false): Promis
     if (brainSelect.value !== brain) return;
     brainModelSelect.innerHTML = '';
     if (res.models.length > 0) {
+      const currentVal = brainModelInput.value.trim() || 'auto';
       const autoOpt = document.createElement('option');
       autoOpt.value = 'auto';
-      autoOpt.textContent = `auto (latest from ${res.models.length} live models)`;
+      autoOpt.textContent = `auto (latest · ${res.models.length} models)`;
       brainModelSelect.appendChild(autoOpt);
+
       for (const id of res.models) {
         const opt = document.createElement('option');
         opt.value = id;
         opt.textContent = id;
         brainModelSelect.appendChild(opt);
       }
+
+      const customOpt = document.createElement('option');
+      customOpt.value = '__custom__';
+      customOpt.textContent = 'Custom model ID…';
+      brainModelSelect.appendChild(customOpt);
+
+      const inList = currentVal === 'auto' || res.models.includes(currentVal);
+      brainModelSelect.value = inList ? currentVal : '__custom__';
       fetchedModelsRow.classList.remove('hidden');
+      customModelRow.classList.toggle('hidden', inList);
       if (!silent) btnBrainModelFetch.textContent = `${res.models.length} ✓`;
     } else if (!silent) {
       fetchedModelsRow.classList.add('hidden');
+      customModelRow.classList.remove('hidden');
       btnBrainModelFetch.textContent = res.error ? 'Err' : '0';
     }
     if (!silent) {
       setTimeout(() => {
         btnBrainModelFetch.textContent = '↻ Fetch';
         btnBrainModelFetch.disabled = false;
-      }, 2200);
+        btnBrainModelRefresh.disabled = false;
+      }, 1500);
     }
   } catch {
     if (!silent) {
       btnBrainModelFetch.textContent = '↻ Fetch';
       btnBrainModelFetch.disabled = false;
+      btnBrainModelRefresh.disabled = false;
     }
   }
 }
 
 brainModelSelect.addEventListener('change', () => {
+  if (brainModelSelect.value === '__custom__') {
+    customModelRow.classList.remove('hidden');
+    brainModelInput.focus();
+    return;
+  }
   if (brainModelSelect.value) {
+    customModelRow.classList.add('hidden');
     brainModelInput.value = brainModelSelect.value;
     btnBrainModelSave.click();
   }
+});
+
+btnBrainModelRefresh.addEventListener('click', () => {
+  const brain = brainSelect.value as BrainMode;
+  lastAutoFetchedBrain = brain;
+  void triggerFetchBrainModels(brain, false);
 });
 
 btnBrainModelFetch.addEventListener('click', () => {

@@ -1,6 +1,6 @@
 {
   "name": "astra-live",
-  "version": "0.1.0-beta.6",
+  "version": "0.1.0-beta.7",
   "description": "Astra Live — native desktop voice-and-vision companion to Astra",
   "main": "dist/main/index.js",
   "license": "MIT",

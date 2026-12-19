@@ -285,9 +285,12 @@
                 />
               </div>
               <div id="fetched-models-row" class="endpoint-row hidden">
-                <select id="brain-model-select" class="glass-select compact-select" aria-label="Fetched Models"></select>
+                <select id="brain-model-select" class="glass-select compact-select" aria-label="Model"></select>
+                <button id="btn-brain-model-refresh" class="mini-pill" type="button" title="Refresh latest models from provider API">
+                  ↻
+                </button>
               </div>
-              <div class="endpoint-row">
+              <div id="custom-model-row" class="endpoint-row">
                 <input
                   id="brain-model-input"
                   class="glass-input"
