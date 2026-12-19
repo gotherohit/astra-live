@@ -141,6 +141,10 @@ export class LiveSessionManager {
     return this.planner.isRunning();
   }
 
+  listCodexModels(): Promise<{ models: string[]; error?: string }> {
+    return this.planner.listCodexModels();
+  }
+
   getInputSampleRate(): number {
     if (this.sttEar) return this.sttEar.sampleRate;
     if (this.wsEar) return this.wsEar.sampleRate;

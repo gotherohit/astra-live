@@ -30,6 +30,7 @@ export interface ResolvedCredentials {
   openaiBrainModel: string;
   claudeBrainModel: string;
   openRouterModel: string;
+  codexBrainModel: string;
   customBaseUrl: string;
   customModel: string;
   whisperServerUrl: string;
@@ -55,6 +56,7 @@ export interface LiveConfigFile {
   openaiBrainModel?: string;
   claudeBrainModel?: string;
   openRouterModel?: string;
+  codexBrainModel?: string;
   customBaseUrl?: string;
   customModel?: string;
   whisperServerUrl?: string;
@@ -321,6 +323,10 @@ export function loadAstraCredentials(options?: {
       asNonEmptyString(liveCfg?.openRouterModel) ??
       asNonEmptyString(env.ASTRA_LIVE_OPENROUTER_MODEL) ??
       DEFAULT_OPENROUTER_MODEL,
+    codexBrainModel:
+      asNonEmptyString(liveCfg?.codexBrainModel) ??
+      asNonEmptyString(env.ASTRA_LIVE_CODEX_MODEL) ??
+      'auto',
     customBaseUrl:
       asNonEmptyString(liveCfg?.customBaseUrl) ??
       asNonEmptyString(env.ASTRA_LIVE_CUSTOM_BASE_URL) ??
@@ -387,6 +393,7 @@ export function summarizeCredentials(creds: ResolvedCredentials): ProviderConfig
     claudeBrainModel: creds.claudeBrainModel,
     openRouterModel: creds.openRouterModel,
     geminiVisionModel: creds.geminiVisionModel,
+    codexBrainModel: creds.codexBrainModel,
     customBaseUrl: creds.customBaseUrl,
     customModel: creds.customModel,
     whisperServerUrl: creds.whisperServerUrl,

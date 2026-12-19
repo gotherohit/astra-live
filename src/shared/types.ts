@@ -85,6 +85,7 @@ export interface ProviderConfigSummary {
   claudeBrainModel: string;
   openRouterModel: string;
   geminiVisionModel: string;
+  codexBrainModel: string;
   customBaseUrl: string;
   customModel: string;
   whisperServerUrl: string;
@@ -147,6 +148,7 @@ export interface EndpointConfigUpdate {
   claudeBrainModel?: string;
   openRouterModel?: string;
   geminiVisionModel?: string;
+  codexBrainModel?: string;
   customBaseUrl?: string;
   customModel?: string;
   whisperServerUrl?: string;

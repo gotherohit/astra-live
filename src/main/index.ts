@@ -292,6 +292,9 @@ class AstraLiveApp {
 
     ipcMain.handle(IPC.ORB_FETCH_BRAIN_MODELS, async (_event, brainMode: AppSettings['brainMode']) => {
       this.creds = loadAstraCredentials();
+      if (brainMode === 'chatgpt-sub') {
+        return this.session.listCodexModels();
+      }
       return fetchAvailableBrainModels(brainMode, this.creds);
     });
 

@@ -163,6 +163,8 @@ export class CodexBrainClient {
   private pending = new Map<number, (msg: { result?: unknown; error?: { message?: string } }) => void>();
   private seq = 0;
   private threadId: string | null = null;
+  private selectedModelId: string | null = null;
+  private availableModels: string[] = [];
   private activeTurnId: string | null = null;
   private activeAbort: AbortController | null = null;
   private activeTurnResolve: ((summary: string) => void) | null = null;
@@ -175,9 +177,28 @@ export class CodexBrainClient {
     return this.child !== null && !this.closed && this.threadId !== null;
   }
 
-  async ensureConnected(callbacks: CodexBrainCallbacks): Promise<void> {
+  getAvailableModels(): string[] {
+    return [...this.availableModels];
+  }
+
+  async listModels(callbacks: CodexBrainCallbacks): Promise<string[]> {
+    if (this.availableModels.length > 0) {
+      return [...this.availableModels];
+    }
+    await this.ensureConnected(callbacks, this.selectedModelId ?? 'auto');
+    return [...this.availableModels];
+  }
+
+  async ensureConnected(callbacks: CodexBrainCallbacks, requestedModel = 'auto'): Promise<void> {
     this.callbacks = callbacks;
-    if (this.isReady()) return;
+    const desired = requestedModel.trim() || 'auto';
+    if (this.isReady()) {
+      if (desired !== 'auto' && this.selectedModelId !== desired) {
+        this.close();
+      } else {
+        return;
+      }
+    }
 
     const cli = findCodexCli();
     if (!cli) {
@@ -245,7 +266,7 @@ export class CodexBrainClient {
       );
     }
 
-    // Pick the fastest vision-capable model available on the user's ChatGPT account
+    // Pick the user's chosen model or the fastest vision-capable model on their ChatGPT plan
     let modelId = 'gpt-5.4';
     try {
       const listed = (await this.request('model/list', {})) as {
@@ -257,13 +278,21 @@ export class CodexBrainClient {
           typeof m.id === 'string' &&
           (!Array.isArray(m.inputModalities) || m.inputModalities.includes('image'))
       );
-      // Prefer fast / mini / terra models over slow deep-reasoning models for interactive desktop control
-      const preferred =
-        visionModels.find((m) => /terra|mini|fast/i.test(m.id!)) ?? visionModels[0];
-      if (preferred?.id) modelId = preferred.id;
+      this.availableModels = visionModels.map((m) => m.id!);
+      if (desired !== 'auto') {
+        modelId = desired;
+      } else {
+        const preferred =
+          visionModels.find((m) => /terra|mini|fast/i.test(m.id!)) ?? visionModels[0];
+        if (preferred?.id) modelId = preferred.id;
+      }
+      this.selectedModelId = modelId;
       console.log(`[CodexBrain] Selected ChatGPT model: ${modelId}`);
     } catch {
-      // fall back to default
+      if (desired !== 'auto') {
+        modelId = desired;
+        this.selectedModelId = modelId;
+      }
     }
 
     const dynamicTools = DESKTOP_TOOLS.filter((t) => t.name !== 'stop_session').map((tool) => ({
@@ -311,9 +340,10 @@ export class CodexBrainClient {
   async runGoal(
     goal: string,
     callbacks: CodexBrainCallbacks,
-    signal: AbortSignal
+    signal: AbortSignal,
+    requestedModel = 'auto'
   ): Promise<string> {
-    await this.ensureConnected(callbacks);
+    await this.ensureConnected(callbacks, requestedModel);
     if (signal.aborted) return 'Aborted';
 
     const obs = await callbacks.captureObservation();

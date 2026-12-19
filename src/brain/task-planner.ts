@@ -44,6 +44,22 @@ export class TaskPlanner {
     return this.lastControls;
   }
 
+  async listCodexModels(): Promise<{ models: string[]; error?: string }> {
+    try {
+      const models = await this.codex.listModels({
+        executeTool: async (call, signal) => this.deps.executor.execute(call, signal),
+        captureObservation: async () => {
+          const cap = await this.deps.capture.captureNow();
+          return { frame: cap.frame, contextText: '' };
+        },
+        onStatus: this.deps.onStatus
+      });
+      return { models };
+    } catch (err) {
+      return { models: [], error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
   /** Pre-warms persistent subscription servers (like Codex app-server) so first voice turn has 0ms boot delay. */
   prewarm(mode: BrainMode): void {
     if (mode !== 'chatgpt-sub') return;
@@ -163,7 +179,12 @@ export class TaskPlanner {
 
     try {
       if (mode === 'chatgpt-sub') {
-        return await this.codex.runGoal(normalizedGoal, callbacks, controller.signal);
+        return await this.codex.runGoal(
+          normalizedGoal,
+          callbacks,
+          controller.signal,
+          creds.codexBrainModel
+        );
       }
 
       if (mode === 'antigravity') {

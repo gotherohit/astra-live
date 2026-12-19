@@ -1,4 +1,4 @@
-# Astra Live `v0.1.0-beta.7`
+# Astra Live `v0.1.0-beta.8`
 
 > [!WARNING]
 > **Early Public Beta (Work in Progress):** Astra Live is under active development and still has rough edges — including voice recognition tuning, multi-monitor edge cases, and occasional misclicks on complex web UIs. Significant improvements are planned. Please test carefully and share feedback or bug reports!

@@ -399,8 +399,9 @@ function renderSettings(status: LiveStatus): void {
     btnBrainKey.disabled = false;
   }
 
-  // Model / Base URL inputs for ALL API Brains (OpenAI, Claude, OpenRouter, Gemini Vision, Custom)
+  // Model / Base URL inputs for ALL API Brains + signed-in ChatGPT Subscription (Codex)
   const showModelBox =
+    (brain === 'chatgpt-sub' && status.chatgptAuth === 'signed_in') ||
     brain === 'openai-api' ||
     brain === 'claude-api' ||
     brain === 'openrouter-api' ||
@@ -412,20 +413,23 @@ function renderSettings(status: LiveStatus): void {
     const cfg = status.providerConfig;
     if (document.activeElement !== brainModelInput) {
       brainModelInput.value =
-        brain === 'openai-api'
-          ? cfg.openaiBrainModel
-          : brain === 'claude-api'
-            ? cfg.claudeBrainModel
-            : brain === 'openrouter-api'
-              ? cfg.openRouterModel
-              : brain === 'gemini-vision'
-                ? cfg.geminiVisionModel
-                : cfg.customModel;
+        brain === 'chatgpt-sub'
+          ? cfg.codexBrainModel
+          : brain === 'openai-api'
+            ? cfg.openaiBrainModel
+            : brain === 'claude-api'
+              ? cfg.claudeBrainModel
+              : brain === 'openrouter-api'
+                ? cfg.openRouterModel
+                : brain === 'gemini-vision'
+                  ? cfg.geminiVisionModel
+                  : cfg.customModel;
     }
     if (brain === 'custom-api' && document.activeElement !== brainBaseUrlInput) {
       brainBaseUrlInput.value = cfg.customBaseUrl;
     }
     const brainKeyOk =
+      brain === 'chatgpt-sub' ||
       brain === 'custom-api' ||
       brain === 'openrouter-api' ||
       (brainKp !== null && getKeyBadgeState(status, brainKp).hasKey);
@@ -723,7 +727,8 @@ btnBrainModelSave.addEventListener('click', async () => {
   const model = brainModelInput.value.trim();
   const baseUrl = brainBaseUrlInput.value.trim();
   const update: EndpointConfigUpdate = {};
-  if (brain === 'openai-api' && model) update.openaiBrainModel = model;
+  if (brain === 'chatgpt-sub' && model) update.codexBrainModel = model;
+  else if (brain === 'openai-api' && model) update.openaiBrainModel = model;
   else if (brain === 'claude-api' && model) update.claudeBrainModel = model;
   else if (brain === 'openrouter-api' && model) update.openRouterModel = model;
   else if (brain === 'gemini-vision' && model) update.geminiVisionModel = model;
