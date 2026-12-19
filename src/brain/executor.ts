@@ -369,15 +369,22 @@ export class ActionExecutor {
           };
         }
         overlay.showCaption({ text: `Opened ${appName}`, tone: 'acting', ttlMs: 2000 });
-        await sleep(1100, signal);
+        await sleep(950, signal);
+        // Bring the newly launched window cleanly to the foreground and lock capture to its monitor
+        const newlyFocused = focusWindowByTitle(appName);
+        if (newlyFocused) {
+          capture.lockToWindowRect(getWindowRectByHwnd(newlyFocused.hwnd));
+        }
         const post = await capture.captureNow();
-        this.deps.setReferenceBitmap(post.bitmap);
+        this.deps.setReferenceBitmap(post.bitmap, post.frame.display);
+        overlay.syncToDisplay(post.frame.display);
+        const uiaHints = this.snapshotHintsFor(post.frame.display, newlyFocused?.hwnd);
         return {
           callId: call.callId,
           name: call.name,
           ok: true,
           postFrame: post.frame,
-          message: `${launched.message} Active window is now "${getActiveWindowTitle()}".`
+          message: `${launched.message} Active window is now "${getActiveWindowTitle()}".${uiaHints}`
         };
       }
 
@@ -833,6 +840,8 @@ export class ActionExecutor {
       explorer: ['C:\\Windows\\explorer.exe'],
       paint: paintPaths,
       'ms paint': paintPaths,
+      'microsoft paint': paintPaths,
+      'ms-paint': paintPaths,
       mspaint: paintPaths,
       terminal: [path.join(winApps, 'wt.exe'), 'C:\\Windows\\System32\\cmd.exe']
     };
@@ -850,16 +859,25 @@ export class ActionExecutor {
           if (started) {
             return { ok: true, message: `Launched ${appName}.` };
           }
+          // Windows 11 Store App Execution Aliases (like WindowsApps\mspaint.exe) require ShellExecuteW
+          const shellErr = await shell.openPath(exePath);
+          if (!shellErr) {
+            return { ok: true, message: `Launched ${appName}.` };
+          }
         }
       }
     }
 
-    // Fallback: try launching via PATH or WindowsApps safely (never throws uncaught ENOENT)
+    // Fallback: try launching via PATH, WindowsApps, or ShellExecuteW (never throws uncaught ENOENT)
     const fallbackExe = key.endsWith('.exe') ? key : `${key}.exe`;
     const started =
       (await this.spawnDetachedSafe(path.join(winApps, fallbackExe))) ||
       (await this.spawnDetachedSafe(fallbackExe));
     if (started) {
+      return { ok: true, message: `Launched ${appName}.` };
+    }
+    const openErr = await shell.openPath(fallbackExe);
+    if (!openErr) {
       return { ok: true, message: `Launched ${appName}.` };
     }
 

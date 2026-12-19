@@ -27,6 +27,11 @@ interface Win32WindowBindings {
   IsIconic: (hWnd: number) => boolean;
   ShowWindow: (hWnd: number, nCmdShow: number) => boolean;
   SetForegroundWindow: (hWnd: number) => boolean;
+  BringWindowToTop: (hWnd: number) => boolean;
+  AllowSetForegroundWindow: (dwProcessId: number) => boolean;
+  GetWindowThreadProcessId: (hWnd: number, lpdwProcessId: number | null) => number;
+  AttachThreadInput: (idAttach: number, idAttachTo: number, fAttach: boolean) => boolean;
+  GetCurrentThreadId: () => number;
   GetWindowLongPtrW: (hWnd: number, nIndex: number) => bigint | number;
   SetWindowLongPtrW: (hWnd: number, nIndex: number, dwNewLong: bigint | number) => bigint | number;
   SetWindowPos: (
@@ -49,6 +54,7 @@ function loadWindowBindings(): Win32WindowBindings {
   }
 
   const user32 = koffi.load('user32.dll');
+  const kernel32 = koffi.load('kernel32.dll');
   const RECT = koffi.struct('ASTRA_RECT', {
     left: 'long',
     top: 'long',
@@ -67,6 +73,11 @@ function loadWindowBindings(): Win32WindowBindings {
     IsIconic: user32.func('bool __stdcall IsIconic(uintptr_t hWnd)'),
     ShowWindow: user32.func('bool __stdcall ShowWindow(uintptr_t hWnd, int nCmdShow)'),
     SetForegroundWindow: user32.func('bool __stdcall SetForegroundWindow(uintptr_t hWnd)'),
+    BringWindowToTop: user32.func('bool __stdcall BringWindowToTop(uintptr_t hWnd)'),
+    AllowSetForegroundWindow: user32.func('bool __stdcall AllowSetForegroundWindow(int dwProcessId)'),
+    GetWindowThreadProcessId: user32.func('uint32 __stdcall GetWindowThreadProcessId(uintptr_t hWnd, void *lpdwProcessId)'),
+    AttachThreadInput: user32.func('bool __stdcall AttachThreadInput(uint32 idAttach, uint32 idAttachTo, bool fAttach)'),
+    GetCurrentThreadId: kernel32.func('uint32 __stdcall GetCurrentThreadId()'),
     GetWindowLongPtrW: user32.func('int64 __stdcall GetWindowLongPtrW(uintptr_t hWnd, int nIndex)'),
     SetWindowLongPtrW: user32.func('int64 __stdcall SetWindowLongPtrW(uintptr_t hWnd, int nIndex, int64 dwNewLong)'),
     SetWindowPos: user32.func(
@@ -182,12 +193,33 @@ export function focusWindowByTitle(query: string): DesktopWindowInfo | null {
   const match = windows.find((w) => w.title.toLowerCase().includes(needle));
   if (!match) return null;
 
-  if (api.IsIconic(match.hwnd)) {
-    api.ShowWindow(match.hwnd, SW_RESTORE);
-  } else {
-    api.ShowWindow(match.hwnd, SW_SHOW);
+  const fgHwnd = api.GetForegroundWindow();
+  const fgThread = fgHwnd ? api.GetWindowThreadProcessId(fgHwnd, null) : 0;
+  const targetThread = api.GetWindowThreadProcessId(match.hwnd, null);
+  const myThread = api.GetCurrentThreadId();
+
+  let attachedFg = false;
+  let attachedTarget = false;
+  try {
+    api.AllowSetForegroundWindow(-1);
+    if (fgThread && fgThread !== myThread) {
+      attachedFg = api.AttachThreadInput(myThread, fgThread, true);
+    }
+    if (targetThread && targetThread !== myThread && targetThread !== fgThread) {
+      attachedTarget = api.AttachThreadInput(myThread, targetThread, true);
+    }
+
+    if (api.IsIconic(match.hwnd)) {
+      api.ShowWindow(match.hwnd, SW_RESTORE);
+    } else {
+      api.ShowWindow(match.hwnd, SW_SHOW);
+    }
+    api.BringWindowToTop(match.hwnd);
+    api.SetForegroundWindow(match.hwnd);
+  } finally {
+    if (attachedTarget) api.AttachThreadInput(myThread, targetThread, false);
+    if (attachedFg) api.AttachThreadInput(myThread, fgThread, false);
   }
-  api.SetForegroundWindow(match.hwnd);
   return match;
 }
 

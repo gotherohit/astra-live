@@ -161,8 +161,8 @@ export class WindowManager {
     const bounds = this.orbWindow.getBounds();
     const { width: targetW, height: targetH } = this.getTargetSize(effectiveMode);
 
-    // Anchor top-center so the capsule stays pinned at top and the panel opens downward.
-    const workArea = screen.getPrimaryDisplay().workArea;
+    // Anchor top-center on whichever monitor the capsule is currently sitting on.
+    const workArea = screen.getDisplayMatching(bounds).workArea;
     const centerX = bounds.x + bounds.width / 2;
     const topY = bounds.y;
 
@@ -184,15 +184,19 @@ export class WindowManager {
   moveOrbBy(dx: number, dy: number): void {
     if (!this.orbWindow) return;
     const bounds = this.orbWindow.getBounds();
-    const workArea = screen.getPrimaryDisplay().workArea;
-    const nextX = Math.max(
-      workArea.x,
-      Math.min(workArea.x + workArea.width - bounds.width, Math.round(bounds.x + dx))
-    );
-    const nextY = Math.max(
-      workArea.y,
-      Math.min(workArea.y + workArea.height - bounds.height, Math.round(bounds.y + dy))
-    );
+    const displays = screen.getAllDisplays();
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const d of displays) {
+      minX = Math.min(minX, d.workArea.x);
+      minY = Math.min(minY, d.workArea.y);
+      maxX = Math.max(maxX, d.workArea.x + d.workArea.width);
+      maxY = Math.max(maxY, d.workArea.y + d.workArea.height);
+    }
+    const nextX = Math.max(minX, Math.min(maxX - bounds.width, Math.round(bounds.x + dx)));
+    const nextY = Math.max(minY, Math.min(maxY - bounds.height, Math.round(bounds.y + dy)));
     this.orbWindow.setPosition(nextX, nextY);
   }
 

@@ -238,10 +238,14 @@ export class CodexBrainClient {
     });
 
     this.child = child;
-    child.once('error', (err) => this.close(`Failed to launch Codex CLI: ${err.message}`));
+    child.once('error', (err) => {
+      if (this.child === child) this.close(`Failed to launch Codex CLI: ${err.message}`);
+    });
     child.once('exit', (code) => {
-      const detail = stderrTail.trim() ? ` (${stderrTail.trim().slice(0, 140)})` : '';
-      this.close(`Codex CLI exited (${code ?? 'signal'})${detail}`);
+      if (this.child === child) {
+        const detail = stderrTail.trim() ? ` (${stderrTail.trim().slice(0, 140)})` : '';
+        this.close(`Codex CLI exited (${code ?? 'signal'})${detail}`);
+      }
     });
 
     if (child.stdout) {
@@ -423,13 +427,15 @@ export class CodexBrainClient {
       rej(new Error(reason ?? 'Codex closed'));
     }
     if (this.child) {
+      const oldChild = this.child;
+      this.child = null;
       try {
-        this.child.stdin?.end();
-        this.child.kill();
+        oldChild.removeAllListeners();
+        oldChild.stdin?.end();
+        oldChild.kill();
       } catch {
         // ignore
       }
-      this.child = null;
     }
   }
 
