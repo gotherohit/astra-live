@@ -7,6 +7,7 @@ import type { BrainMode, DisplayMetrics, ScreenFrame } from '../shared/types';
 import { AnthropicVisionBrain, OpenAICompatibleVisionBrain } from './byok-brains';
 import { CodexBrainClient } from './codex-brain';
 import type { ActionExecutor } from './executor';
+import { matchFastLocalIntent, normalizeVoiceCommand } from './fast-intent';
 import type { ToolCallRequest, ToolExecutionResult } from './types';
 import { AntigravityCliBrain, GeminiVisionBrain } from './vision-brain';
 
@@ -83,11 +84,36 @@ export class TaskPlanner {
     mode: Exclude<BrainMode, 'direct'>,
     creds: ResolvedCredentials
   ): Promise<string> {
+    // Normalize common local STT phonetic slips (e.g. "open comb" -> "open chrome")
+    const normalizedGoal = normalizeVoiceCommand(goal);
+
     // Abort any previous in-flight task cleanly before starting or steering
     this.stop();
     const controller = new AbortController();
     this.activeAbort = controller;
-    this.runningGoal = goal;
+    this.runningGoal = normalizedGoal;
+
+    // Instant (<30ms) local execution for unambiguous 1-step OS commands (e.g. "Open Chrome")
+    const fastCall = matchFastLocalIntent(normalizedGoal);
+    if (fastCall) {
+      try {
+        const label =
+          typeof fastCall.args.app_name === 'string'
+            ? `${fastCall.name}: ${fastCall.args.app_name}`
+            : typeof fastCall.args.url === 'string'
+              ? `${fastCall.name}: ${fastCall.args.url}`
+              : fastCall.name;
+        this.deps.onActivityUpdate(fastCall.callId, label, 'active');
+        const res = await this.deps.executor.execute(fastCall, controller.signal);
+        this.deps.onActivityUpdate(fastCall.callId, label, res.ok ? 'done' : 'error');
+        return res.message;
+      } finally {
+        if (this.activeAbort === controller) {
+          this.activeAbort = null;
+          this.runningGoal = null;
+        }
+      }
+    }
 
     const callbacks = {
       executeTool: async (
@@ -133,11 +159,11 @@ export class TaskPlanner {
 
     try {
       if (mode === 'chatgpt-sub') {
-        return await this.codex.runGoal(goal, callbacks, controller.signal);
+        return await this.codex.runGoal(normalizedGoal, callbacks, controller.signal);
       }
 
       if (mode === 'antigravity') {
-        return await this.antigravity.runGoal(goal, callbacks, controller.signal);
+        return await this.antigravity.runGoal(normalizedGoal, callbacks, controller.signal);
       }
 
       if (mode === 'openai-api') {
@@ -150,7 +176,7 @@ export class TaskPlanner {
           model: creds.openaiBrainModel,
           providerLabel: 'OpenAI'
         });
-        return await oaiBrain.runGoal(goal, callbacks, controller.signal);
+        return await oaiBrain.runGoal(normalizedGoal, callbacks, controller.signal);
       }
 
       if (mode === 'claude-api') {
@@ -161,7 +187,7 @@ export class TaskPlanner {
           creds.anthropicApiKey,
           creds.claudeBrainModel
         );
-        return await claudeBrain.runGoal(goal, callbacks, controller.signal);
+        return await claudeBrain.runGoal(normalizedGoal, callbacks, controller.signal);
       }
 
       if (mode === 'openrouter-api') {
@@ -178,7 +204,7 @@ export class TaskPlanner {
             'X-Title': 'Astra Live'
           }
         });
-        return await orBrain.runGoal(goal, callbacks, controller.signal);
+        return await orBrain.runGoal(normalizedGoal, callbacks, controller.signal);
       }
 
       if (mode === 'custom-api') {
@@ -188,14 +214,14 @@ export class TaskPlanner {
           model: creds.customModel,
           providerLabel: 'Custom API'
         });
-        return await customBrain.runGoal(goal, callbacks, controller.signal);
+        return await customBrain.runGoal(normalizedGoal, callbacks, controller.signal);
       }
 
       if (!creds.geminiApiKey) {
         throw new Error('Gemini API key required for Gemini Vision Brain.');
       }
       const geminiBrain = new GeminiVisionBrain(creds.geminiApiKey, creds.geminiVisionModel);
-      return await geminiBrain.runGoal(goal, callbacks, controller.signal);
+      return await geminiBrain.runGoal(normalizedGoal, callbacks, controller.signal);
     } finally {
       if (this.activeAbort === controller) {
         this.activeAbort = null;

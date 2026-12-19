@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AnthropicVisionBrain, OpenAICompatibleVisionBrain } from '../src/brain/byok-brains';
+import { matchFastLocalIntent, normalizeVoiceCommand } from '../src/brain/fast-intent';
 import { buildGeminiSetupMessage } from '../src/brain/gemini-live';
 import { buildOpenAISessionUpdateMessage } from '../src/brain/openai-realtime';
 import { EAR_TOOLS } from '../src/brain/tools';
@@ -163,5 +164,27 @@ describe('Split Voice Ear + Smart Brain protocol', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('routes unambiguous 1-step voice commands locally (<30ms) while passing multi-step goals to the Brain', () => {
+    expect(normalizeVoiceCommand('Open comb')).toBe('Open chrome');
+    expect(normalizeVoiceCommand('Open make my tree and search corg')).toBe(
+      'Open MakeMyTrip and search Coorg'
+    );
+
+    const openChrome = matchFastLocalIntent('Open, Chrome.');
+    expect(openChrome?.name).toBe('open_app');
+    expect(openChrome?.args).toEqual({ app_name: 'chrome' });
+
+    const openComb = matchFastLocalIntent('open comb');
+    expect(openComb?.name).toBe('open_app');
+    expect(openComb?.args).toEqual({ app_name: 'chrome' });
+
+    const openYt = matchFastLocalIntent('Go to YouTube');
+    expect(openYt?.name).toBe('open_url');
+    expect(openYt?.args).toEqual({ url: 'https://www.youtube.com' });
+
+    // Multi-step commands must NOT be intercepted locally
+    expect(matchFastLocalIntent('Open Chrome and search for Coorg packages')).toBeNull();
   });
 });

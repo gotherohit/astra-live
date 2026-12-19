@@ -121,6 +121,7 @@ export class LocalWhisperWsBridge {
     let speechMs = 0;
     let trailingSilenceMs = 0;
     let inSpeech = false;
+    let noiseFloor = 0.004;
     let lastPartialAt = 0;
     let partialInFlight = false;
     let lastPartialText = '';
@@ -193,10 +194,14 @@ export class LocalWhisperWsBridge {
 
       const chunkMs = (pcm.byteLength / 2 / sampleRate) * 1000;
       const rms = computePcm16Rms(pcm);
-      const isSpeech = rms >= this.opts.speechRmsThreshold;
+      // Adaptive noise-floor threshold: automatically rises above fan/AC/room noise
+      // so background hum never blocks trailing-silence detection or triggers phantom speech.
+      const adaptiveThreshold = Math.max(this.opts.speechRmsThreshold, noiseFloor * 2.4);
+      const isSpeech = rms >= adaptiveThreshold;
 
       if (!inSpeech) {
         if (!isSpeech) {
+          noiseFloor = Math.max(0.002, Math.min(0.035, noiseFloor * 0.92 + rms * 0.08));
           preRoll.push(pcm);
           if (preRoll.length > 3) preRoll.shift();
           return;
@@ -237,11 +242,12 @@ export class LocalWhisperWsBridge {
         return;
       }
 
-      // Emit live rolling partial caption while user is still speaking
+      // Only emit live rolling partial captions on longer utterances (>= 1.3s) so short commands
+      // like "Open Chrome" never queue behind an in-flight partial on CPU whisper-server.
       const now = Date.now();
       if (
         !partialInFlight &&
-        speechMs >= this.opts.minSpeechMs &&
+        speechMs >= 1300 &&
         now - lastPartialAt >= this.opts.partialIntervalMs
       ) {
         lastPartialAt = now;

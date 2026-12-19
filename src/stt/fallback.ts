@@ -43,6 +43,7 @@ export class UtteranceBuffer {
   private speechMs = 0;
   private trailingSilenceMs = 0;
   private inSpeech = false;
+  private noiseFloor = 0.004;
 
   constructor(options: UtteranceBufferOptions = {}) {
     this.sampleRate = options.sampleRate ?? 16000;
@@ -59,10 +60,14 @@ export class UtteranceBuffer {
   push(pcm16Chunk: Uint8Array): Uint8Array | null {
     const chunkMs = (pcm16Chunk.byteLength / 2 / this.sampleRate) * 1000;
     const rms = computePcm16Rms(pcm16Chunk);
-    const isSpeech = rms >= this.speechRmsThreshold;
+    const adaptiveThreshold = Math.max(this.speechRmsThreshold, this.noiseFloor * 2.4);
+    const isSpeech = rms >= adaptiveThreshold;
 
     if (!this.inSpeech) {
-      if (!isSpeech) return null;
+      if (!isSpeech) {
+        this.noiseFloor = Math.max(0.002, Math.min(0.035, this.noiseFloor * 0.92 + rms * 0.08));
+        return null;
+      }
       this.inSpeech = true;
       this.chunks = [pcm16Chunk];
       this.totalBytes = pcm16Chunk.byteLength;
@@ -114,9 +119,6 @@ export class UtteranceBuffer {
   }
 }
 
-const DESKTOP_WHISPER_PROMPT =
-  'Desktop voice commands: Chrome, Edge, Notepad, Paint, VS Code, MakeMyTrip, Goibibo, YouTube, Gmail, Spotify, Calculator, Explorer, click, open, close, scroll, type, search, booking, dates, Coorg, Goa, Delhi, Mumbai, Bangalore, stop, cancel.';
-
 export class SttFallbackClient {
   private readonly config: SttFallbackConfig;
 
@@ -126,6 +128,8 @@ export class SttFallbackClient {
 
   async transcribePcm16(pcm16: Uint8Array, sampleRate = 16000): Promise<string | null> {
     if (pcm16.byteLength === 0) return null;
+    // Drop near-silent buffers before hitting Whisper so background hum never triggers hallucinations
+    if (computePcm16Rms(pcm16) < 0.007) return null;
     const wav = encodePcm16ToWav(pcm16, sampleRate);
     const raw = await this.sendWav(wav);
     return cleanWhisperTranscript(raw);
@@ -140,7 +144,6 @@ export class SttFallbackClient {
       form.append('language', this.config.language);
     }
     form.append('temperature', '0.0');
-    form.append('prompt', DESKTOP_WHISPER_PROMPT);
 
     if (this.config.backend === 'whisper-local') {
       const url = this.config.whisperServerUrl ?? 'http://127.0.0.1:8178/inference';
