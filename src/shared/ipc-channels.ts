@@ -1,0 +1,51 @@
+export const IPC = {
+  // Orb -> Main
+  ORB_GET_STATUS: 'orb:get-status',
+  ORB_SET_EXPANDED: 'orb:set-expanded',
+  ORB_TOGGLE_LISTEN: 'orb:toggle-listen',
+  ORB_TOGGLE_PAUSE: 'orb:toggle-pause',
+  ORB_STOP_ACTION: 'orb:stop-action',
+  ORB_SEND_TEXT: 'orb:send-text',
+  ORB_UPDATE_SETTINGS: 'orb:update-settings',
+  ORB_RUN_SMOKE_TEST: 'orb:run-smoke-test',
+  ORB_OPEN_SETTINGS: 'orb:open-settings',
+  ORB_OPEN_HISTORY: 'orb:open-history',
+  ORB_SAVE_API_KEY: 'orb:save-api-key',
+  ORB_SAVE_ENDPOINT_CONFIG: 'orb:save-endpoint-config',
+  ORB_LOCAL_WHISPER_CONTROL: 'orb:local-whisper-control',
+  ORB_LOCAL_WHISPER_INSTALL: 'orb:local-whisper-install',
+  ORB_PICK_WHISPER_DIR: 'orb:pick-whisper-dir',
+  ORB_CHATGPT_SIGNIN: 'orb:chatgpt-signin',
+  ORB_STOP_SPEAKING: 'orb:stop-speaking',
+  ORB_AUDIO_INPUT: 'orb:audio-input',
+  ORB_CLOSE_APP: 'orb:close-app',
+  ORB_DRAG_MOVE: 'orb:drag-move',
+
+  // History viewer -> Main
+  HISTORY_LIST: 'history:list',
+  HISTORY_READ: 'history:read',
+  HISTORY_DELETE: 'history:delete',
+
+  // Main -> Orb
+  ORB_STATUS_CHANGED: 'orb:status-changed',
+  ORB_AUDIO_OUTPUT: 'orb:audio-output',
+  ORB_AUDIO_STOP: 'orb:audio-stop',
+  ORB_MIC_CONTROL: 'orb:mic-control',
+
+  // Main -> Overlay
+  OVERLAY_HIGHLIGHT_BOX: 'overlay:highlight-box',
+  OVERLAY_CLICK_RIPPLE: 'overlay:click-ripple',
+  OVERLAY_AI_CURSOR: 'overlay:ai-cursor',
+  OVERLAY_ANNOTATION: 'overlay:annotation',
+  OVERLAY_WHITEBOARD: 'overlay:whiteboard',
+  OVERLAY_CAPTION: 'overlay:caption',
+  OVERLAY_SHOW_APPROVAL: 'overlay:show-approval',
+  OVERLAY_SHOW_CLARIFICATION: 'overlay:show-clarification',
+  OVERLAY_CLEAR: 'overlay:clear',
+
+  // Overlay -> Main
+  OVERLAY_SET_INTERACTIVE: 'overlay:set-interactive',
+  OVERLAY_EMPTY: 'overlay:empty',
+  OVERLAY_APPROVAL_REPLY: 'overlay:approval-reply',
+  OVERLAY_CLARIFICATION_REPLY: 'overlay:clarification-reply'
+} as const;

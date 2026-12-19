@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';"
+    />
+    <title>Astra Live Overlay</title>
+    <link rel="stylesheet" href="./overlay.css" />
+  </head>
+  <body>
+    <svg id="whiteboard-svg" class="whiteboard-svg" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
+    <div id="whiteboard-layer" class="layer"></div>
+    <div id="highlights-layer" class="layer"></div>
+    <div id="annotations-layer" class="layer"></div>
+    <div id="ripples-layer" class="layer"></div>
+    <div id="ai-cursor" class="ai-cursor hidden" aria-hidden="true">
+      <svg class="ai-cursor-svg" viewBox="0 0 24 24" width="22" height="22" fill="none">
+        <path
+          d="M4.5 3.5L19.5 11.2L12.6 13.4L9.8 20.2L4.5 3.5Z"
+          fill="#A78BFA"
+          stroke="#F8FAFC"
+          stroke-width="1.6"
+          stroke-linejoin="round"
+        />
+      </svg>
+      <span id="ai-cursor-label" class="ai-cursor-label">Astra</span>
+    </div>
+    <div id="caption-container" class="caption-container"></div>
+    <div id="card-container" class="card-container"></div>
+
+    <script src="./overlay.js"></script>
+  </body>
+</html>

@@ -1,0 +1,96 @@
+name: Release Windows Installer
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release-win:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build & Test
+        run: |
+          npm run build
+          npm test
+
+      - name: Package Windows NSIS Installer
+        run: npm run dist:win
+
+      - name: Sign Windows Installer via SignPath (when configured)
+        if: ${{ secrets.SIGNPATH_API_TOKEN != '' && secrets.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: astra-live
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: windows-installer
+          github-artifact-id: ''
+          input-artifact-path: release/Astra-Live-Setup-*.exe
+          output-artifact-path: release/Astra-Live-Setup-signed.exe
+          wait-for-completion: true
+          service-url: https://app.signpath.io/API/v1
+
+      - name: Replace unsigned installer with signed build
+        if: ${{ secrets.SIGNPATH_API_TOKEN != '' && secrets.SIGNPATH_ORGANIZATION_ID != '' }}
+        shell: pwsh
+        run: |
+          $signed = Get-Item "release/Astra-Live-Setup-signed.exe" -ErrorAction SilentlyContinue
+          if ($signed) {
+            $orig = Get-ChildItem "release/Astra-Live-Setup-*.exe" | Where-Object { $_.Name -ne "Astra-Live-Setup-signed.exe" } | Select-Object -First 1
+            if ($orig) {
+              Move-Item -Force $signed.FullName $orig.FullName
+            }
+          }
+
+      - name: Generate SHA-256 Checksum
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "release/Astra-Live-Setup-*.exe" | Select-Object -First 1
+          if ($exe) {
+            $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($exe.Name)" | Out-File -FilePath "release/SHA256SUMS.txt" -Encoding ascii
+          }
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: astra-live-windows-installer
+          path: |
+            release/Astra-Live-Setup-*.exe
+            release/Astra-Live-Setup-*.exe.blockmap
+            release/latest.yml
+            release/SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          prerelease: ${{ contains(github.ref, '-') }}
+          generate_release_notes: true
+          body: |
+            > **Early Public Beta (Work in Progress):** Astra Live is under active development and still needs significant polish. Feedback and bug reports are welcome!
+            >
+            > **Windows SmartScreen Notice:** This beta installer is not yet Authenticode code-signed (SignPath code signing is planned for stable releases). If Windows shows *"Windows protected your PC"*, click **More info** -> **Run anyway**, or verify the installer using `SHA256SUMS.txt` / build from source.
+          files: |
+            release/Astra-Live-Setup-*.exe
+            release/Astra-Live-Setup-*.exe.blockmap
+            release/latest.yml
+            release/SHA256SUMS.txt

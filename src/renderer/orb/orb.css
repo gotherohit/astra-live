@@ -1,0 +1,998 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  color: #f8fafc;
+  -webkit-font-smoothing: antialiased;
+}
+
+.root {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: center;
+  padding: 14px 16px;
+  gap: 10px;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* =========================================================
+   Floating Liquid Glass Command Capsule
+   ========================================================= */
+.capsule {
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 12px 8px 10px;
+  border-radius: 28px;
+  background: rgba(17, 19, 27, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 6px 16px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transition:
+    border-color 0.22s ease,
+    box-shadow 0.22s ease,
+    background 0.22s ease;
+}
+
+.capsule.state-listening {
+  border-color: rgba(56, 189, 248, 0.6);
+  box-shadow:
+    0 12px 36px rgba(0, 0, 0, 0.52),
+    -4px 0 18px rgba(242, 101, 34, 0.2),
+    4px 0 22px rgba(56, 189, 248, 0.28),
+    inset 0 1px 0 rgba(125, 211, 252, 0.24);
+}
+
+.capsule.state-thinking {
+  border-color: rgba(249, 115, 22, 0.65);
+  box-shadow:
+    0 12px 36px rgba(0, 0, 0, 0.52),
+    0 0 24px rgba(242, 101, 34, 0.28),
+    inset 0 1px 0 rgba(253, 186, 116, 0.24);
+}
+
+.capsule.state-acting {
+  border-radius: 24px;
+  padding: 10px 14px 10px 12px;
+  border-color: rgba(56, 189, 248, 0.52);
+  box-shadow:
+    0 14px 38px rgba(0, 0, 0, 0.55),
+    -4px 0 18px rgba(242, 101, 34, 0.22),
+    4px 0 18px rgba(30, 136, 229, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.capsule.state-waiting_approval {
+  border-color: rgba(245, 158, 11, 0.72);
+  box-shadow:
+    0 12px 36px rgba(0, 0, 0, 0.52),
+    0 0 22px rgba(245, 158, 11, 0.26);
+}
+
+.capsule.state-completed {
+  border-color: rgba(52, 211, 153, 0.7);
+  box-shadow:
+    0 12px 34px rgba(0, 0, 0, 0.5),
+    0 0 20px rgba(52, 211, 153, 0.24);
+}
+
+.capsule.state-paused {
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+/* Left MORE / Astra Orb & Drag Handle */
+.capsule-spark {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.15);
+  background:
+    radial-gradient(circle at 26% 45%, rgba(242, 101, 34, 0.28) 0%, transparent 56%),
+    radial-gradient(circle at 74% 45%, rgba(30, 136, 229, 0.3) 0%, transparent 56%),
+    rgba(11, 15, 26, 0.95);
+  box-shadow:
+    -2px 0 10px rgba(242, 101, 34, 0.25),
+    2px 0 10px rgba(30, 136, 229, 0.28);
+  color: #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  flex-shrink: 0;
+  outline: none;
+  transition: transform 0.18s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.capsule-spark:active {
+  cursor: grabbing;
+}
+
+.capsule-spark:hover {
+  border-color: rgba(249, 115, 22, 0.6);
+  transform: scale(1.04);
+}
+
+.more-emblem {
+  pointer-events: none;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
+}
+
+.spark-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #0b1120;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  font-size: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.capsule.state-listening .capsule-spark {
+  border-color: rgba(56, 189, 248, 0.75);
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.45);
+}
+
+.capsule.state-acting .capsule-spark {
+  border-color: rgba(249, 115, 22, 0.8);
+  animation: pulse-soft 1.2s ease-in-out infinite;
+}
+
+.capsule.state-paused .more-emblem {
+  opacity: 0.45;
+  filter: grayscale(0.75);
+}
+
+/* Center Adaptive Views */
+.capsule-center {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.capsule-input {
+  width: 100%;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #f8fafc;
+  font-size: 13.5px;
+  font-weight: 450;
+  letter-spacing: -0.005em;
+}
+
+.capsule-input::placeholder {
+  color: rgba(226, 232, 240, 0.5);
+}
+
+/* Listening Waveform */
+.listen-view {
+  gap: 12px;
+}
+
+.waveform {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+}
+
+.waveform span {
+  width: 2.5px;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #38bdf8 0%, #f26522 100%);
+  transition: height 0.08s ease-out;
+}
+
+.listen-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: #cffafe;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Executing / Progress View */
+.acting-view {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.acting-title {
+  font-size: 13px;
+  font-weight: 550;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+
+.acting-sub {
+  font-size: 11px;
+  color: rgba(203, 213, 225, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.progress-track {
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  margin-top: 2px;
+}
+
+.progress-fill {
+  width: 38%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f26522, #38bdf8);
+  transition: width 0.25s ease;
+}
+
+.progress-fill.indeterminate {
+  width: 42%;
+  animation: slide-bar 1.3s ease-in-out infinite;
+}
+
+/* Right Action Buttons */
+.capsule-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.capsule-icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(226, 232, 240, 0.85);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.capsule-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.capsule-icon-btn.active {
+  background: rgba(103, 232, 249, 0.18);
+  border-color: rgba(103, 232, 249, 0.45);
+  color: #67e8f9;
+}
+
+.capsule-icon-btn.stop {
+  background: rgba(248, 113, 113, 0.16);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
+}
+
+.capsule-icon-btn.stop:hover {
+  background: rgba(248, 113, 113, 0.28);
+  color: #fee2e2;
+}
+
+/* =========================================================
+   Expandable Activity Panel (Raycast × Liquid Glass)
+   ========================================================= */
+.panel {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  border-radius: 26px;
+  background: rgba(17, 19, 27, 0.93);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 20px 54px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: panel-rise 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: grab;
+  user-select: none;
+}
+
+.panel-header:active {
+  cursor: grabbing;
+}
+
+.panel-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.brand-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #f26522 0%, #38bdf8 100%);
+  box-shadow: 0 0 10px rgba(242, 101, 34, 0.55);
+}
+
+.panel-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.beta-pill {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(242, 101, 34, 0.18);
+  border: 1px solid rgba(242, 101, 34, 0.42);
+  color: #fdba74;
+}
+
+.state-pill {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+
+.panel-window-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ghost-icon-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.ghost-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: #f8fafc;
+}
+
+.ghost-icon-btn.danger:hover {
+  background: rgba(248, 113, 113, 0.18);
+  color: #fca5a5;
+}
+
+/* Segmented Tab Switcher (Apple Liquid Glass) */
+.segmented-tabs {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 2px;
+}
+
+.seg-tab {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 11.5px;
+  font-weight: 550;
+  padding: 4px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.seg-tab:hover {
+  color: #e2e8f0;
+}
+
+.seg-tab.active {
+  background: linear-gradient(135deg, rgba(242, 101, 34, 0.24), rgba(56, 189, 248, 0.24));
+  color: #f8fafc;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.tab-view {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.tab-view::-webkit-scrollbar {
+  width: 5px;
+}
+
+.tab-view::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+
+/* Active Stack Summary Pills on Activity Tab */
+.active-stack-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stack-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.045);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.stack-chip:hover {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.35);
+  color: #f8fafc;
+}
+
+.chip-icon {
+  font-size: 11px;
+  opacity: 0.9;
+}
+
+/* Activity Feed */
+.activity-body {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.task-title {
+  font-size: 13px;
+  line-height: 1.45;
+  color: #f1f5f9;
+  font-weight: 500;
+}
+
+.activity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.activity-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 12.5px;
+  color: #cbd5e1;
+}
+
+.activity-icon {
+  width: 16px;
+  text-align: center;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.activity-row.done .activity-icon {
+  color: #34d399;
+}
+
+.activity-row.active .activity-icon {
+  color: #67e8f9;
+}
+
+.activity-row.active {
+  color: #f8fafc;
+  font-weight: 500;
+}
+
+.activity-row.error .activity-icon {
+  color: #f87171;
+}
+
+/* =========================================================
+   Stylish Settings Cards
+   ========================================================= */
+.settings-body {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.glass-card {
+  padding: 11px 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.compact-card {
+  padding: 9px 12px;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.card-head-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.card-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+}
+
+.glass-select {
+  width: 100%;
+  background: rgba(11, 14, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 11px;
+  color: #f1f5f9;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 7px 10px;
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.glass-select:hover,
+.glass-select:focus {
+  border-color: rgba(56, 189, 248, 0.5);
+  background: rgba(15, 19, 30, 0.9);
+}
+
+.glass-select option {
+  background: #11131b;
+  color: #f8fafc;
+}
+
+.status-badge {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.status-badge:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.status-badge.ok {
+  border-color: rgba(52, 211, 153, 0.38);
+  background: rgba(52, 211, 153, 0.1);
+  color: #6ee7b7;
+}
+
+.status-badge.missing {
+  border-color: rgba(251, 191, 36, 0.5);
+  background: rgba(245, 158, 11, 0.12);
+  color: #fde68a;
+}
+
+.sub-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.whisper-status-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fbbf24;
+  flex-shrink: 0;
+}
+
+.status-dot.online {
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.7);
+}
+
+.whisper-detail {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.whisper-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* One-time Local Whisper Install & System Check Card */
+.install-card {
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: rgba(9, 13, 24, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.install-specs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.spec-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+}
+
+.spec-label {
+  width: 52px;
+  flex-shrink: 0;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.spec-value {
+  flex: 1;
+  min-width: 0;
+  color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.compat-pill {
+  font-size: 9.5px;
+  font-weight: 650;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.compat-pill.ok {
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  color: #6ee7b7;
+}
+
+.compat-pill.warn {
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+}
+
+.install-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.compact-select {
+  padding: 5px 8px;
+  font-size: 11px;
+}
+
+.install-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.progress-pct {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #7dd3fc;
+  min-width: 30px;
+  text-align: right;
+}
+
+.endpoint-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.glass-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(9, 11, 18, 0.72);
+  color: #f8fafc;
+  font-size: 11.5px;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.glass-input:focus {
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+.glass-input::placeholder {
+  color: rgba(148, 163, 184, 0.65);
+}
+
+.mini-pill {
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 550;
+  padding: 5px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.mini-pill:hover {
+  background: rgba(255, 255, 255, 0.13);
+  color: #ffffff;
+}
+
+.mini-pill.accent {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: linear-gradient(135deg, rgba(242, 101, 34, 0.25), rgba(30, 136, 229, 0.28));
+  color: #f8fafc;
+}
+
+.mini-pill.danger {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(248, 113, 113, 0.16);
+  color: #fecaca;
+}
+
+.key-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 11px;
+  border-radius: 14px;
+  background: rgba(9, 12, 20, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.key-panel-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: #7dd3fc;
+}
+
+.key-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.toggles-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mini-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: #cbd5e1;
+  cursor: pointer;
+  user-select: none;
+}
+
+.mini-toggle input {
+  display: none;
+}
+
+.mini-switch {
+  position: relative;
+  width: 28px;
+  height: 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  transition: background 0.18s ease;
+}
+
+.mini-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #f8fafc;
+  transition: transform 0.18s ease;
+}
+
+.mini-toggle input:checked + .mini-switch {
+  background: linear-gradient(135deg, #f26522, #1e88e5);
+}
+
+.mini-toggle input:checked + .mini-switch::after {
+  transform: translateX(12px);
+}
+
+.stop-speaking-btn {
+  width: 100%;
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  background: rgba(245, 158, 11, 0.16);
+  color: #fef3c7;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+/* Panel bottom input bar */
+.panel-input-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(12, 14, 20, 0.65);
+}
+
+.panel-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #f8fafc;
+  font-size: 13px;
+}
+
+.panel-input::placeholder {
+  color: rgba(148, 163, 184, 0.7);
+}
+
+.send-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  background: linear-gradient(135deg, #f26522, #1e88e5);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.send-btn:hover {
+  filter: brightness(1.08);
+}
+
+@keyframes panel-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.9);
+  }
+}
+
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes slide-bar {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}

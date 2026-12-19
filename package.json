@@ -1,0 +1,30 @@
+{
+  "name": "astra-live",
+  "version": "0.1.0-beta.1",
+  "description": "Astra Live — native desktop voice-and-vision companion to Astra",
+  "main": "dist/main/index.js",
+  "license": "MIT",
+  "author": "MORE / gotherohit",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc && node scripts/build-renderer.mjs",
+    "start": "npm run build && electron .",
+    "smoke": "npm run build && electron . --smoke-test",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "dist:win": "npm run build && electron-builder --win nsis"
+  },
+  "dependencies": {
+    "koffi": "^2.10.2",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.5.13",
+    "electron": "^45.8.2",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
+  }
+}

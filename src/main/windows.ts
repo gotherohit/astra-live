@@ -1,0 +1,298 @@
+import { BrowserWindow, screen } from 'electron';
+import * as path from 'node:path';
+
+const CAPSULE_IDLE_WIDTH = 448;
+const CAPSULE_IDLE_HEIGHT = 86;
+const CAPSULE_LISTEN_WIDTH = 500;
+const CAPSULE_LISTEN_HEIGHT = 88;
+const CAPSULE_ACTING_WIDTH = 524;
+const CAPSULE_ACTING_HEIGHT = 110;
+const CAPSULE_EXPANDED_WIDTH = 524;
+const CAPSULE_EXPANDED_HEIGHT = 548;
+const EDGE_MARGIN = 14;
+
+export type CapsuleLayoutMode = 'idle' | 'listening' | 'acting' | 'expanded';
+
+export class WindowManager {
+  private orbWindow: BrowserWindow | null = null;
+  private overlayWindow: BrowserWindow | null = null;
+  private historyWindow: BrowserWindow | null = null;
+  private orbExpanded = false;
+  private layoutMode: CapsuleLayoutMode = 'idle';
+
+  getOrbWindow(): BrowserWindow | null {
+    return this.orbWindow;
+  }
+
+  getOverlayWindow(): BrowserWindow | null {
+    return this.overlayWindow;
+  }
+
+  createWindows(): void {
+    this.createOverlayWindow();
+    this.createOrbWindow();
+
+    screen.on('display-metrics-changed', () => {
+      this.syncOverlayBounds();
+    });
+  }
+
+  private createOverlayWindow(): void {
+    const primary = screen.getPrimaryDisplay();
+    const { x, y, width, height } = primary.workArea;
+
+    // On Windows, a frameless transparent window matching exact full-screen bounds
+    // triggers DWM fullscreen occlusion glitches. Keeping it to workArea (and hidden
+    // whenever empty) ensures crisp rendering and zero desktop interference.
+    const win = new BrowserWindow({
+      x,
+      y,
+      width,
+      height,
+      show: false,
+      transparent: true,
+      frame: false,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      focusable: false,
+      hasShadow: false,
+      backgroundColor: '#00000000',
+      webPreferences: {
+        preload: path.join(__dirname, '..', 'preload', 'overlay.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: false
+      }
+    });
+
+    win.setAlwaysOnTop(true, 'screen-saver', 1);
+    win.setIgnoreMouseEvents(true);
+
+    const htmlPath = path.join(__dirname, '..', 'renderer', 'overlay', 'index.html');
+    void win.loadFile(htmlPath);
+
+    win.on('closed', () => {
+      this.overlayWindow = null;
+    });
+
+    this.overlayWindow = win;
+  }
+
+  private createOrbWindow(): void {
+    const workArea = screen.getPrimaryDisplay().workArea;
+    const x = Math.round(workArea.x + (workArea.width - CAPSULE_IDLE_WIDTH) / 2);
+    const y = workArea.y + EDGE_MARGIN;
+
+    const win = new BrowserWindow({
+      x,
+      y,
+      width: CAPSULE_IDLE_WIDTH,
+      height: CAPSULE_IDLE_HEIGHT,
+      transparent: true,
+      frame: false,
+      resizable: true,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      hasShadow: false,
+      backgroundColor: '#00000000',
+      webPreferences: {
+        preload: path.join(__dirname, '..', 'preload', 'orb.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: false,
+        backgroundThrottling: false
+      }
+    });
+
+    win.setAlwaysOnTop(true, 'screen-saver', 2);
+
+    const htmlPath = path.join(__dirname, '..', 'renderer', 'orb', 'index.html');
+    void win.loadFile(htmlPath);
+
+    win.on('closed', () => {
+      this.orbWindow = null;
+    });
+
+    this.orbWindow = win;
+  }
+
+  private getTargetSize(mode: CapsuleLayoutMode): { width: number; height: number } {
+    if (mode === 'expanded') {
+      return { width: CAPSULE_EXPANDED_WIDTH, height: CAPSULE_EXPANDED_HEIGHT };
+    }
+    if (mode === 'acting') {
+      return { width: CAPSULE_ACTING_WIDTH, height: CAPSULE_ACTING_HEIGHT };
+    }
+    if (mode === 'listening') {
+      return { width: CAPSULE_LISTEN_WIDTH, height: CAPSULE_LISTEN_HEIGHT };
+    }
+    return { width: CAPSULE_IDLE_WIDTH, height: CAPSULE_IDLE_HEIGHT };
+  }
+
+  setCapsuleMode(mode: CapsuleLayoutMode): void {
+    if (!this.orbWindow) return;
+    const effectiveMode: CapsuleLayoutMode = this.orbExpanded ? 'expanded' : mode;
+    if (this.layoutMode === effectiveMode) return;
+    this.layoutMode = effectiveMode;
+
+    const bounds = this.orbWindow.getBounds();
+    const { width: targetW, height: targetH } = this.getTargetSize(effectiveMode);
+
+    // Anchor top-center so the capsule stays pinned at top and the panel opens downward.
+    const workArea = screen.getPrimaryDisplay().workArea;
+    const centerX = bounds.x + bounds.width / 2;
+    const topY = bounds.y;
+
+    let nextX = Math.round(centerX - targetW / 2);
+    let nextY = Math.round(topY);
+
+    nextX = Math.max(workArea.x + 8, Math.min(workArea.x + workArea.width - targetW - 8, nextX));
+    nextY = Math.max(workArea.y + 8, Math.min(workArea.y + workArea.height - targetH - 8, nextY));
+
+    this.orbWindow.setBounds({ x: nextX, y: nextY, width: targetW, height: targetH });
+  }
+
+  setOrbExpanded(expanded: boolean): void {
+    if (!this.orbWindow || this.orbExpanded === expanded) return;
+    this.orbExpanded = expanded;
+    this.setCapsuleMode(expanded ? 'expanded' : 'idle');
+  }
+
+  moveOrbBy(dx: number, dy: number): void {
+    if (!this.orbWindow) return;
+    const bounds = this.orbWindow.getBounds();
+    const workArea = screen.getPrimaryDisplay().workArea;
+    const nextX = Math.max(
+      workArea.x,
+      Math.min(workArea.x + workArea.width - bounds.width, Math.round(bounds.x + dx))
+    );
+    const nextY = Math.max(
+      workArea.y,
+      Math.min(workArea.y + workArea.height - bounds.height, Math.round(bounds.y + dy))
+    );
+    this.orbWindow.setPosition(nextX, nextY);
+  }
+
+  resetOrbPosition(): void {
+    if (!this.orbWindow) return;
+    this.orbExpanded = false;
+    this.layoutMode = 'idle';
+    const workArea = screen.getPrimaryDisplay().workArea;
+    const x = Math.round(workArea.x + (workArea.width - CAPSULE_IDLE_WIDTH) / 2);
+    const y = workArea.y + EDGE_MARGIN;
+    this.orbWindow.setBounds({
+      x,
+      y,
+      width: CAPSULE_IDLE_WIDTH,
+      height: CAPSULE_IDLE_HEIGHT
+    });
+    this.orbWindow.show();
+  }
+
+  showOverlayInactive(): void {
+    if (!this.overlayWindow || this.overlayWindow.isDestroyed()) return;
+    if (!this.overlayWindow.isVisible()) {
+      this.overlayWindow.showInactive();
+    }
+  }
+
+  hideOverlay(): void {
+    if (!this.overlayWindow || this.overlayWindow.isDestroyed()) return;
+    if (this.overlayWindow.isVisible()) {
+      this.overlayWindow.setIgnoreMouseEvents(true);
+      this.overlayWindow.setFocusable(false);
+      this.overlayWindow.hide();
+    }
+  }
+
+  setOverlayInteractive(interactive: boolean): void {
+    if (!this.overlayWindow || this.overlayWindow.isDestroyed()) return;
+    if (interactive) {
+      this.overlayWindow.setIgnoreMouseEvents(false);
+      this.overlayWindow.setFocusable(true);
+      if (!this.overlayWindow.isVisible()) {
+        this.overlayWindow.show();
+      }
+    } else {
+      this.overlayWindow.setIgnoreMouseEvents(true);
+      this.overlayWindow.setFocusable(false);
+    }
+  }
+
+  syncOverlayBounds(): void {
+    if (!this.overlayWindow) return;
+    const { x, y, width, height } = screen.getPrimaryDisplay().bounds;
+    this.overlayWindow.setBounds({ x, y, width, height: Math.max(1, height - 1) });
+  }
+
+  syncOverlayToDisplay(bounds: { x: number; y: number; width: number; height: number }): void {
+    if (!this.overlayWindow || this.overlayWindow.isDestroyed()) return;
+    const target = {
+      x: bounds.x,
+      y: bounds.y,
+      width: bounds.width,
+      height: Math.max(1, bounds.height - 1)
+    };
+    const curr = this.overlayWindow.getBounds();
+    if (
+      curr.x !== target.x ||
+      curr.y !== target.y ||
+      curr.width !== target.width ||
+      curr.height !== target.height
+    ) {
+      this.overlayWindow.setBounds(target);
+    }
+  }
+
+  openHistoryWindow(): void {
+    if (this.historyWindow && !this.historyWindow.isDestroyed()) {
+      this.historyWindow.focus();
+      return;
+    }
+
+    const win = new BrowserWindow({
+      width: 780,
+      height: 520,
+      minWidth: 620,
+      minHeight: 400,
+      title: 'Astra Live — Session History',
+      backgroundColor: '#0b0f1a',
+      autoHideMenuBar: true,
+      webPreferences: {
+        preload: path.join(__dirname, '..', 'preload', 'history.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: false
+      }
+    });
+
+    const htmlPath = path.join(__dirname, '..', 'renderer', 'history', 'index.html');
+    void win.loadFile(htmlPath);
+
+    win.on('closed', () => {
+      this.historyWindow = null;
+    });
+
+    this.historyWindow = win;
+  }
+
+  closeAll(): void {
+    if (this.historyWindow && !this.historyWindow.isDestroyed()) {
+      this.historyWindow.close();
+    }
+    if (this.overlayWindow && !this.overlayWindow.isDestroyed()) {
+      this.overlayWindow.close();
+    }
+    if (this.orbWindow && !this.orbWindow.isDestroyed()) {
+      this.orbWindow.close();
+    }
+  }
+}

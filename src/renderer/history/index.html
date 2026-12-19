@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';"
+    />
+    <title>Astra Live — Session History</title>
+    <link rel="stylesheet" href="./history.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="sidebar">
+        <header class="sidebar-header">
+          <div>
+            <h1>Live Sessions</h1>
+            <p class="subtitle">~/.astra/live-sessions/</p>
+          </div>
+          <button id="btn-refresh" class="icon-btn" type="button" title="Refresh">↻</button>
+        </header>
+        <div id="session-list" class="session-list"></div>
+      </aside>
+
+      <main class="detail">
+        <header class="detail-header">
+          <div>
+            <h2 id="detail-title">Select a session</h2>
+            <p id="detail-meta" class="subtitle">Live transcripts are stored separately from Astra coding chats.</p>
+          </div>
+          <button id="btn-delete" class="danger-btn hidden" type="button">Delete</button>
+        </header>
+        <div id="transcript-view" class="transcript-view">
+          <div class="empty-state">No session selected.</div>
+        </div>
+      </main>
+    </div>
+
+    <script src="./history.js"></script>
+  </body>
+</html>

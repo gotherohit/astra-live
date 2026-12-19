@@ -1,0 +1,30 @@
+appId: dev.gotherohit.astralive
+productName: Astra Live
+copyright: Copyright © 2026 MORE / gotherohit
+
+directories:
+  output: release
+  buildResources: assets
+
+files:
+  - dist/**/*
+  - package.json
+  - "!dist/renderer/**/*.map"
+
+asarUnpack:
+  - "**/node_modules/koffi/**"
+
+win:
+  signAndEditExecutable: false
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: Astra-Live-Setup-${version}.${ext}
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Astra Live

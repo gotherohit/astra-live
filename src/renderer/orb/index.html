@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';"
+    />
+    <title>Astra Live</title>
+    <link rel="stylesheet" href="./orb.css" />
+  </head>
+  <body>
+    <div id="root" class="root">
+      <!-- Floating Liquid Glass Command Capsule (Top Center) -->
+      <div id="capsule" class="capsule state-idle">
+        <!-- MORE / Astra Split-Brain Orb & Drag Handle -->
+        <button id="drag-handle" class="capsule-spark" type="button" title="Drag to reposition · Click to expand">
+          <svg
+            class="more-emblem"
+            viewBox="0 0 48 48"
+            width="26"
+            height="26"
+            fill="none"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id="more-orange" x1="8" y1="8" x2="23" y2="40" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FDBA74" />
+                <stop offset="50%" stop-color="#F97316" />
+                <stop offset="100%" stop-color="#F26522" />
+              </linearGradient>
+              <linearGradient id="more-blue" x1="25" y1="8" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#7DD3FC" />
+                <stop offset="50%" stop-color="#38BDF8" />
+                <stop offset="100%" stop-color="#1E88E5" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M22.5 11.5C17.2 11.5 13 15.2 12.2 20.1C10.4 21.1 9.5 23.2 10 25.4C10.5 27.6 12.1 29.1 14 29.6C14.7 33.7 18.1 36.5 22.5 36.5V11.5Z"
+              fill="url(#more-orange)"
+            />
+            <circle cx="15.5" cy="18.5" r="1.4" fill="#FDBA74" />
+            <circle cx="14.5" cy="25" r="1.4" fill="#FDBA74" />
+            <path
+              d="M25.5 11.5C30.8 11.5 35 15.2 35.8 20.1C37.6 21.1 38.5 23.2 38 25.4C37.5 27.6 35.9 29.1 34 29.6C33.3 33.7 29.9 36.5 25.5 36.5V11.5Z"
+              fill="url(#more-blue)"
+            />
+            <circle cx="32.5" cy="18.5" r="1.4" fill="#7DD3FC" />
+            <circle cx="33.5" cy="25" r="1.4" fill="#7DD3FC" />
+            <path
+              d="M12.5 33.5C18.5 31 23.5 25.2 27.8 20.4C30.5 17.4 33.5 16.2 36.5 16"
+              stroke="#F8FAFC"
+              stroke-width="2.8"
+              stroke-linecap="round"
+            />
+          </svg>
+          <span class="spark-badge hidden" id="spark-glyph"></span>
+        </button>
+
+        <!-- Mode 1: Idle / Paused input -->
+        <form id="capsule-idle-view" class="capsule-center idle-view">
+          <input
+            id="capsule-input"
+            class="capsule-input"
+            type="text"
+            placeholder="Ask Astra anything..."
+            autocomplete="off"
+          />
+        </form>
+
+        <!-- Mode 2: Listening live waveform -->
+        <div id="capsule-listen-view" class="capsule-center listen-view hidden">
+          <div id="waveform" class="waveform" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+          </div>
+          <span id="listen-label" class="listen-label">Listening...</span>
+        </div>
+
+        <!-- Mode 3: Acting / Thinking progress view -->
+        <div id="capsule-acting-view" class="capsule-center acting-view hidden">
+          <div class="acting-text-row">
+            <span id="acting-title" class="acting-title">Working…</span>
+          </div>
+          <div id="acting-sub" class="acting-sub"></div>
+          <div class="progress-track">
+            <div id="progress-fill" class="progress-fill"></div>
+          </div>
+        </div>
+
+        <!-- Right Capsule Controls -->
+        <div class="capsule-actions">
+          <button id="btn-mic" class="capsule-icon-btn" type="button" title="Start / Stop Listening (Ctrl+Shift+Space)">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="2" width="6" height="12" rx="3" />
+              <path d="M5 10v2a7 7 0 0 0 14 0v-2" />
+              <line x1="12" y1="19" x2="12" y2="22" />
+            </svg>
+          </button>
+          <button id="btn-pause" class="capsule-icon-btn hidden" type="button" title="Pause / Resume">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="6" y="4" width="4" height="16" rx="1" />
+              <rect x="14" y="4" width="4" height="16" rx="1" />
+            </svg>
+          </button>
+          <button id="btn-stop" class="capsule-icon-btn stop hidden" type="button" title="Stop (Esc)">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor">
+              <rect x="5" y="5" width="14" height="14" rx="2.5" />
+            </svg>
+          </button>
+          <button id="btn-expand" class="capsule-icon-btn" type="button" title="Expand Activity & Settings" aria-expanded="false">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Expandable Liquid Glass Panel (Activity + Stylish Settings) -->
+      <section id="panel" class="panel hidden" aria-label="Astra Live Control Center">
+        <header class="panel-header" id="panel-drag-handle">
+          <div class="panel-brand">
+            <span class="brand-dot"></span>
+            <span class="panel-title">Astra Live</span>
+            <span class="beta-pill">BETA</span>
+            <span class="state-pill" id="state-chip">idle</span>
+          </div>
+
+          <!-- Apple-style Segmented Tab Switcher -->
+          <div class="segmented-tabs" role="tablist">
+            <button id="tab-activity" class="seg-tab active" type="button" role="tab" aria-selected="true">
+              Activity
+            </button>
+            <button id="tab-settings" class="seg-tab" type="button" role="tab" aria-selected="false">
+              Settings
+            </button>
+          </div>
+
+          <div class="panel-window-btns">
+            <button id="btn-history" class="ghost-icon-btn" type="button" title="Session History">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+                <path d="M12 7v5l3 2" />
+              </svg>
+            </button>
+            <button id="btn-minimize" class="ghost-icon-btn" type="button" title="Collapse">─</button>
+            <button id="btn-close" class="ghost-icon-btn danger" type="button" title="Quit Astra Live">×</button>
+          </div>
+        </header>
+
+        <!-- TAB 1: ACTIVITY -->
+        <div id="view-activity" class="tab-view activity-body">
+          <div class="active-stack-bar">
+            <button id="chip-ear" class="stack-chip" type="button" title="Click to configure Voice Ear">
+              <span class="chip-icon">🎙</span>
+              <span id="chip-ear-text">Gemini Live</span>
+            </button>
+            <button id="chip-brain" class="stack-chip" type="button" title="Click to configure Action Brain">
+              <span class="chip-icon">⚡</span>
+              <span id="chip-brain-text">Gemini Vision</span>
+            </button>
+          </div>
+
+          <div id="task-title" class="task-title">Ready — speak or type an instruction below.</div>
+          <div id="activity-list" class="activity-list"></div>
+
+          <button id="btn-stop-speaking" class="stop-speaking-btn hidden" type="button">
+            ■ Stop Speaking
+          </button>
+        </div>
+
+        <!-- TAB 2: SETTINGS -->
+        <div id="view-settings" class="tab-view settings-body hidden">
+          <!-- Card 1: Voice Ear -->
+          <div class="glass-card">
+            <div class="card-head">
+              <span class="card-label">VOICE EAR</span>
+              <button id="btn-ear-key" class="status-badge" type="button">Setup key</button>
+            </div>
+            <select id="provider-select" class="glass-select" aria-label="Voice Ear Provider">
+              <option value="groq-stt">Groq STT — whisper-large-v3 (Free)</option>
+              <option value="whisper-local">Local Whisper (Offline HTTP)</option>
+              <option value="whisper-ws">Local Whisper Streaming (WebSocket)</option>
+              <option value="gemini">Gemini Live (WebSocket)</option>
+              <option value="openai-stt">OpenAI STT (gpt-4o-transcribe)</option>
+              <option value="openai">OpenAI Realtime (WebSocket)</option>
+            </select>
+
+            <!-- Inline Local Whisper Server Manager (shown for whisper-local / whisper-ws) -->
+            <div id="whisper-box" class="sub-box hidden">
+              <div class="whisper-status-row">
+                <span id="whisper-dot" class="status-dot"></span>
+                <span id="whisper-detail" class="whisper-detail">Checking local server…</span>
+                <div class="whisper-btns">
+                  <button id="btn-whisper-models" class="mini-pill" type="button" title="Download or switch Whisper model">Models</button>
+                  <button id="btn-whisper-toggle" class="mini-pill accent" type="button">Start</button>
+                  <button id="btn-whisper-probe" class="mini-pill" type="button" title="Check server status">↻</button>
+                </div>
+              </div>
+
+              <!-- One-time Local Whisper Install Prompt (asks user + shows PC vs requirements) -->
+              <div id="whisper-install-card" class="install-card hidden">
+                <div class="install-specs">
+                  <div class="spec-row">
+                    <span class="spec-label">Your PC</span>
+                    <span id="whisper-pc-spec" class="spec-value">Checking…</span>
+                    <span id="whisper-compat-pill" class="compat-pill ok">Compatible ✓</span>
+                  </div>
+                  <div class="spec-row">
+                    <span class="spec-label">Required</span>
+                    <span id="whisper-req-spec" class="spec-value">~180 MB disk · ~500 MB RAM · Win x64</span>
+                  </div>
+                  <div class="spec-row">
+                    <span class="spec-label">Save to</span>
+                    <span id="whisper-dir-spec" class="spec-value">~/.astra/whisper</span>
+                    <button id="btn-whisper-browse" class="mini-pill" type="button" title="Choose another drive or folder (e.g. D:\whisper)">
+                      Browse…
+                    </button>
+                  </div>
+                </div>
+                <div class="install-actions">
+                  <select id="whisper-model-select" class="glass-select compact-select" aria-label="Whisper Model Size">
+                    <option value="tiny.en">Tiny (75 MB · Instant CPU)</option>
+                    <option value="base.en" selected>Base (142 MB · Fast CPU · Best)</option>
+                    <option value="small.en">Small (466 MB · Slower CPU)</option>
+                    <option value="large-v3-turbo-q5_0">Large-v3 Turbo Q5 (574 MB · GPU)</option>
+                  </select>
+                  <button id="btn-whisper-install" class="mini-pill accent" type="button">
+                    Download &amp; Install
+                  </button>
+                </div>
+                <div id="whisper-progress-wrap" class="install-progress hidden">
+                  <div class="progress-track">
+                    <div id="whisper-progress-fill" class="progress-fill"></div>
+                  </div>
+                  <span id="whisper-progress-pct" class="progress-pct">0%</span>
+                </div>
+              </div>
+
+              <div class="endpoint-row">
+                <input
+                  id="whisper-url-input"
+                  class="glass-input"
+                  type="text"
+                  placeholder="http://127.0.0.1:8178/inference"
+                />
+                <button id="btn-whisper-url-save" class="mini-pill" type="button">Save</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2: Action Brain -->
+          <div class="glass-card">
+            <div class="card-head">
+              <span class="card-label">ACTION BRAIN</span>
+              <div class="card-head-right">
+                <button id="btn-chatgpt-signin" class="mini-pill accent hidden" type="button">
+                  Sign in ChatGPT
+                </button>
+                <button id="btn-brain-key" class="status-badge" type="button">Setup key</button>
+              </div>
+            </div>
+            <select id="brain-select" class="glass-select" aria-label="Action Brain">
+              <option value="chatgpt-sub">ChatGPT Subscription (Codex)</option>
+              <option value="claude-api">Anthropic Claude API</option>
+              <option value="openai-api">OpenAI API (GPT-4.1 / 4o)</option>
+              <option value="openrouter-api">OpenRouter (Any Vision Model)</option>
+              <option value="gemini-vision">Gemini Vision (Flash)</option>
+              <option value="custom-api">Custom OpenAI-Compatible (Ollama / LM Studio)</option>
+              <option value="antigravity">Antigravity Subscription (agy)</option>
+              <option value="direct">Direct Live (No Separate Brain)</option>
+            </select>
+
+            <!-- Model / Base URL config for API Brains -->
+            <div id="brain-model-box" class="sub-box hidden">
+              <div id="custom-url-row" class="endpoint-row hidden">
+                <input
+                  id="brain-baseurl-input"
+                  class="glass-input"
+                  type="text"
+                  placeholder="Base URL (e.g. http://127.0.0.1:11434/v1)"
+                />
+              </div>
+              <div class="endpoint-row">
+                <input
+                  id="brain-model-input"
+                  class="glass-input"
+                  type="text"
+                  placeholder="Model ID (e.g. claude-sonnet-4-5)"
+                />
+                <button id="btn-brain-model-save" class="mini-pill accent" type="button">Save</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Context-aware API Key Drawer (opens for whichever Ear or Brain badge was clicked) -->
+          <div id="key-panel" class="key-panel hidden">
+            <div id="key-panel-title" class="key-panel-title">API Key</div>
+            <input
+              id="key-input"
+              class="glass-input"
+              type="password"
+              placeholder="Paste API key (saved to ~/.astra/live-config.json)"
+            />
+            <div class="key-actions">
+              <button id="btn-key-cancel" class="mini-pill" type="button">Cancel</button>
+              <button id="btn-key-save" class="mini-pill accent" type="button">Save Key</button>
+            </div>
+          </div>
+
+          <!-- Card 3: Preferences & Diagnostics -->
+          <div class="glass-card compact-card">
+            <div class="toggles-inline">
+              <label class="mini-toggle" title="Silent by default — opt-in spoken replies">
+                <input type="checkbox" id="toggle-voice" />
+                <span class="mini-switch"></span>
+                <span>Voice replies</span>
+              </label>
+              <label class="mini-toggle" title="1 fps diffed screen stream">
+                <input type="checkbox" id="toggle-screen" />
+                <span class="mini-switch"></span>
+                <span id="capture-meta">Screen 1 fps</span>
+              </label>
+              <button id="btn-smoke" class="mini-pill" type="button" title="Run Win32 + Overlay Smoke Test">
+                Smoke Test
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom instruction input inside panel -->
+        <form id="panel-form" class="panel-input-bar">
+          <input
+            id="panel-input"
+            class="panel-input"
+            type="text"
+            placeholder="Add instructions..."
+            autocomplete="off"
+          />
+          <button id="btn-panel-mic" class="ghost-icon-btn" type="button" title="Toggle Voice (Ctrl+Shift+Space)">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="2" width="6" height="12" rx="3" />
+              <path d="M5 10v2a7 7 0 0 0 14 0v-2" />
+              <line x1="12" y1="19" x2="12" y2="22" />
+            </svg>
+          </button>
+          <button class="send-btn" type="submit" title="Send instruction">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 19V5" />
+              <path d="m5 12 7-7 7 7" />
+            </svg>
+          </button>
+        </form>
+      </section>
+    </div>
+
+    <script src="./orb.js"></script>
+  </body>
+</html>
