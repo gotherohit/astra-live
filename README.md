@@ -1,4 +1,4 @@
-# Astra Live `v0.1.0-beta.1`
+# Astra Live `v0.1.0-beta.3`
 
 > [!WARNING]
 > **Early Public Beta (Work in Progress):** Astra Live is under active development and still has rough edges — including voice recognition tuning, multi-monitor edge cases, and occasional misclicks on complex web UIs. Significant improvements are planned. Please test carefully and share feedback or bug reports!
@@ -21,14 +21,21 @@
 
 ## Installing on Windows (Beta)
 
-Download `Astra-Live-Setup-0.1.0-beta.1.exe` from the [GitHub Releases](../../releases) page and run it.
+Download the latest `Astra-Live-Setup-*.exe` from the [GitHub Releases](../../releases) page and run it.
 
-### Windows SmartScreen ("Windows protected your PC")
+### Windows SmartScreen & Smart App Control
 
-Because this is an **early beta**, the installer is **not yet Authenticode code-signed** (code signing via SignPath Foundation is planned once the app matures past beta). Windows Defender SmartScreen will show a warning on unsigned installers:
+Because this is an **early beta**, the installer is **not yet Authenticode code-signed** (official Windows code signing is planned for future stable releases):
 
-1. On the **"Windows protected your PC"** dialog, click **More info**.
-2. Click **Run anyway** to launch the installer.
+- **Windows Defender SmartScreen:** On *"Windows protected your PC"*, click **More info** → **Run anyway**.
+- **Windows 11 Smart App Control:** If Smart App Control is **On**, Windows may block unsigned `.exe` installers without showing *"Run anyway"*. You have two options:
+  1. **Run from source** (`git clone`, `npm install`, `npm start`) — no unsigned `.exe` needed.
+  2. **Toggle Smart App Control** in **Windows Security → App & browser control → Smart App Control** → **Off**. *(Caveat: On updated Windows 11 builds, Smart App Control can be turned back On without resetting Windows. On older Windows 11 builds where the toggle is locked after turning Off, re-enabling it may require a Windows reset — only turn it off if you are comfortable with that tradeoff.)*
+
+### Uninstalling & Updating
+
+- **One-click in-app updates:** When a newer release is published on GitHub, a green **`Update vX.Y.Z ↓`** pill appears inside the Astra Live panel — click it to download and launch the upgrade installer in place.
+- **Clean uninstall:** Open Windows **Settings → Apps → Installed apps → Astra Live → Uninstall** (your `~/.astra/` settings are preserved).
 
 If you prefer to verify the download or build it yourself:
 
@@ -75,9 +82,9 @@ npm run dist:win    # Build Windows x64 NSIS installer (release/Astra-Live-Setup
 
 ## Release & Code Signing Roadmap
 
-Tagging a release (e.g. `git tag v0.1.0-beta.1 && git push origin v0.1.0-beta.1`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build, test, and publish `Astra-Live-Setup-<version>.exe` on Windows x64.
+Tagging a release (e.g. `git tag v0.1.0-beta.3 && git push origin v0.1.0-beta.3`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build, test, and publish `Astra-Live-Setup-<version>.exe` and `SHA256SUMS.txt` on Windows x64.
 
-Once Astra Live graduates from early beta, `SIGNPATH_API_TOKEN` and `SIGNPATH_ORGANIZATION_ID` will be configured in GitHub repository secrets so release installers are automatically Authenticode-signed via SignPath Foundation.
+Once Astra Live graduates from early beta, Windows Authenticode code signing (via Azure Trusted Signing, SignPath, or another trusted signing provider) will be enabled in the release workflow so installers run cleanly without SmartScreen or Smart App Control warnings.
 
 ## License
 

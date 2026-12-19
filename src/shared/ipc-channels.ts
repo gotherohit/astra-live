@@ -15,6 +15,7 @@ export const IPC = {
   ORB_LOCAL_WHISPER_CONTROL: 'orb:local-whisper-control',
   ORB_LOCAL_WHISPER_INSTALL: 'orb:local-whisper-install',
   ORB_PICK_WHISPER_DIR: 'orb:pick-whisper-dir',
+  ORB_DOWNLOAD_UPDATE: 'orb:download-update',
   ORB_CHATGPT_SIGNIN: 'orb:chatgpt-signin',
   ORB_STOP_SPEAKING: 'orb:stop-speaking',
   ORB_AUDIO_INPUT: 'orb:audio-input',

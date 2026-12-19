@@ -491,6 +491,19 @@ body {
   color: #f8fafc;
 }
 
+.stack-chip.update-chip {
+  margin-left: auto;
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(52, 211, 153, 0.14);
+  color: #6ee7b7;
+  font-weight: 600;
+}
+
+.stack-chip.update-chip:hover {
+  background: rgba(52, 211, 153, 0.24);
+  color: #ecfdf5;
+}
+
 .chip-icon {
   font-size: 11px;
   opacity: 0.9;

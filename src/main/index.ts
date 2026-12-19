@@ -30,6 +30,7 @@ import { HotkeyManager } from './hotkeys';
 import { OverlayBridge } from './overlay-bridge';
 import { runPhase1SmokeTest } from './smoke-test';
 import { TrayManager } from './tray';
+import { UpdateManager } from './updater';
 import { WindowManager } from './windows';
 
 const isSmokeTestMode = process.argv.includes('--smoke-test');
@@ -48,6 +49,7 @@ class AstraLiveApp {
   private readonly transcripts = new TranscriptStore();
   private readonly localWhisper = new LocalWhisperManager();
   private readonly whisperWsBridge = new LocalWhisperWsBridge();
+  private readonly updater = new UpdateManager();
   private overlay!: OverlayBridge;
   private tray!: TrayManager;
   private takeover!: TakeoverMonitor;
@@ -151,6 +153,15 @@ class AstraLiveApp {
     void this.localWhisper.probe(this.creds.whisperServerUrl).then(() => {
       this.broadcastStatus();
     });
+    if (!isSmokeTestMode) {
+      setTimeout(() => {
+        void this.updater.checkForUpdates().then((info) => {
+          if (info.available) {
+            this.broadcastStatus();
+          }
+        });
+      }, 3500);
+    }
 
     this.broadcastStatus();
 
@@ -276,6 +287,32 @@ class AstraLiveApp {
         ttlMs: 1800
       });
       return this.getStatus();
+    });
+
+    ipcMain.handle(IPC.ORB_DOWNLOAD_UPDATE, async () => {
+      let lastAt = 0;
+      const res = await this.updater.downloadAndLaunch(() => {
+        const now = Date.now();
+        if (now - lastAt >= 120) {
+          lastAt = now;
+          this.broadcastStatus();
+        }
+      });
+      this.broadcastStatus();
+      if (res.launched) {
+        this.overlay.showCaption({
+          text: 'Update installer launched — closing Astra Live…',
+          tone: 'success',
+          ttlMs: 2200
+        });
+        setTimeout(() => app.quit(), 900);
+      } else if (res.error) {
+        this.overlay.showCaption({
+          text: `Update failed: ${res.error}`,
+          tone: 'warning',
+          ttlMs: 3600
+        });
+      }
     });
 
     ipcMain.handle(IPC.ORB_PICK_WHISPER_DIR, async () => {
@@ -444,6 +481,7 @@ class AstraLiveApp {
       sessionConnected: this.session?.isConnected() ?? false,
       chatgptAuth: this.chatgptAuth,
       localWhisper: this.localWhisper.getStatus(this.creds),
+      updateInfo: this.updater.getInfo(),
       providerConfig: summarizeCredentials(this.creds),
       settings: { ...this.settings },
       captureStats: this.capture.getStats()

@@ -46,6 +46,8 @@ const chipEar = document.getElementById('chip-ear') as HTMLButtonElement;
 const chipEarText = document.getElementById('chip-ear-text') as HTMLElement;
 const chipBrain = document.getElementById('chip-brain') as HTMLButtonElement;
 const chipBrainText = document.getElementById('chip-brain-text') as HTMLElement;
+const btnUpdatePill = document.getElementById('btn-update-pill') as HTMLButtonElement;
+const updatePillText = document.getElementById('update-pill-text') as HTMLElement;
 
 const taskTitle = document.getElementById('task-title') as HTMLElement;
 const activityList = document.getElementById('activity-list') as HTMLElement;
@@ -214,6 +216,15 @@ function stopWaveformLoop(): void {
 function renderActivity(status: LiveStatus): void {
   chipEarText.textContent = EAR_SHORT_LABELS[status.settings.provider] ?? status.settings.provider;
   chipBrainText.textContent = BRAIN_SHORT_LABELS[status.settings.brainMode] ?? status.settings.brainMode;
+
+  const upd = status.updateInfo;
+  btnUpdatePill.classList.toggle('hidden', !upd?.available);
+  if (upd?.available) {
+    btnUpdatePill.disabled = upd.downloading;
+    updatePillText.textContent = upd.downloading
+      ? `Downloading ${upd.progress ?? 0}%…`
+      : `Update v${upd.latestVersion} ↓`;
+  }
 
   taskTitle.textContent =
     status.currentTask || status.statusText || 'Ready — speak or type an instruction below.';
@@ -497,6 +508,9 @@ tabActivity.addEventListener('click', () => setActiveTab('activity'));
 tabSettings.addEventListener('click', () => setActiveTab('settings'));
 chipEar.addEventListener('click', () => setActiveTab('settings'));
 chipBrain.addEventListener('click', () => setActiveTab('settings'));
+btnUpdatePill.addEventListener('click', () => {
+  void window.astraOrb.downloadUpdate();
+});
 
 btnExpand.addEventListener('click', () => setExpandedState(!expanded));
 btnMinimize.addEventListener('click', () => setExpandedState(false));

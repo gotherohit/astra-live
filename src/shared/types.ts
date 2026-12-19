@@ -103,6 +103,16 @@ export interface AppSettings {
   brainMode: BrainMode;
 }
 
+export interface UpdateInfo {
+  available: boolean;
+  currentVersion: string;
+  latestVersion: string | null;
+  downloadUrl: string | null;
+  releaseUrl: string | null;
+  downloading: boolean;
+  progress: number | null;
+}
+
 export interface LiveStatus {
   state: OrbState;
   statusText: string;
@@ -114,6 +124,7 @@ export interface LiveStatus {
   sessionConnected: boolean;
   chatgptAuth: ChatGPTAuthState;
   localWhisper: LocalWhisperStatus;
+  updateInfo: UpdateInfo;
   providerConfig: ProviderConfigSummary;
   settings: AppSettings;
   captureStats: CaptureStats;

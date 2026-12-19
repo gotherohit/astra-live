@@ -95,7 +95,10 @@ jobs:
           body: |
             > **Early Public Beta (Work in Progress):** Astra Live is under active development and still needs significant polish. Feedback and bug reports are welcome!
             >
-            > **Windows SmartScreen Notice:** This beta installer is not yet Authenticode code-signed (SignPath code signing is planned for stable releases). If Windows shows *"Windows protected your PC"*, click **More info** -> **Run anyway**, or verify the installer using `SHA256SUMS.txt` / build from source.
+            > **Windows SmartScreen & Smart App Control Notice:** This beta installer is not yet Authenticode code-signed (official Windows code signing is planned for future stable releases).
+            > - **SmartScreen:** Click **More info** -> **Run anyway**.
+            > - **Windows 11 Smart App Control:** If blocked without *"Run anyway"*, you can run from source (`npm install && npm start`), or toggle Smart App Control in **Windows Security -> App & browser control -> Smart App Control** *(note: updated Windows 11 builds allow toggling it back on without resetting Windows, whereas older builds may not)*.
+            > - You can also verify the download using `SHA256SUMS.txt`.
           files: |
             release/Astra-Live-Setup-*.exe
             release/Astra-Live-Setup-*.exe.blockmap

@@ -28,6 +28,7 @@ export interface AstraOrbAPI {
   controlLocalWhisper: (action: 'start' | 'stop' | 'probe') => Promise<LiveStatus>;
   installLocalWhisper: (model: WhisperModelId) => Promise<LiveStatus>;
   pickWhisperDir: () => Promise<LiveStatus>;
+  downloadUpdate: () => Promise<void>;
   signInWithChatGPT: () => Promise<LiveStatus>;
   stopSpeaking: () => void;
   sendAudioInput: (payload: AudioChunkPayload) => void;
@@ -54,6 +55,7 @@ const api: AstraOrbAPI = {
   controlLocalWhisper: (action) => ipcRenderer.invoke(IPC.ORB_LOCAL_WHISPER_CONTROL, action),
   installLocalWhisper: (model) => ipcRenderer.invoke(IPC.ORB_LOCAL_WHISPER_INSTALL, model),
   pickWhisperDir: () => ipcRenderer.invoke(IPC.ORB_PICK_WHISPER_DIR),
+  downloadUpdate: () => ipcRenderer.invoke(IPC.ORB_DOWNLOAD_UPDATE),
   signInWithChatGPT: () => ipcRenderer.invoke(IPC.ORB_CHATGPT_SIGNIN),
   stopSpeaking: () => ipcRenderer.send(IPC.ORB_STOP_SPEAKING),
   sendAudioInput: (payload) => ipcRenderer.send(IPC.ORB_AUDIO_INPUT, payload),
