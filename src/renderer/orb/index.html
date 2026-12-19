@@ -181,11 +181,11 @@
               <button id="btn-ear-key" class="status-badge" type="button">Setup key</button>
             </div>
             <select id="provider-select" class="glass-select" aria-label="Voice Ear Provider">
-              <option value="groq-stt">Groq STT — whisper-large-v3 (Free)</option>
+              <option value="groq-stt">Groq STT (Whisper v3 Turbo · Free)</option>
               <option value="whisper-local">Local Whisper (Offline HTTP)</option>
               <option value="whisper-ws">Local Whisper Streaming (WebSocket)</option>
               <option value="gemini">Gemini Live (WebSocket)</option>
-              <option value="openai-stt">OpenAI STT (gpt-4o-transcribe)</option>
+              <option value="openai-stt">OpenAI STT (Transcribe)</option>
               <option value="openai">OpenAI Realtime (WebSocket)</option>
             </select>
 
@@ -266,9 +266,9 @@
             <select id="brain-select" class="glass-select" aria-label="Action Brain">
               <option value="chatgpt-sub">ChatGPT Subscription (Codex)</option>
               <option value="claude-api">Anthropic Claude API</option>
-              <option value="openai-api">OpenAI API (GPT-4.1 / 4o)</option>
+              <option value="openai-api">OpenAI API (Latest GPT / o-series)</option>
               <option value="openrouter-api">OpenRouter (Any Vision Model)</option>
-              <option value="gemini-vision">Gemini Vision (Flash)</option>
+              <option value="gemini-vision">Gemini Vision (Latest)</option>
               <option value="custom-api">Custom OpenAI-Compatible (Ollama / LM Studio)</option>
               <option value="antigravity">Antigravity Subscription (agy)</option>
               <option value="direct">Direct Live (No Separate Brain)</option>
@@ -284,16 +284,17 @@
                   placeholder="Base URL (e.g. http://127.0.0.1:11434/v1)"
                 />
               </div>
+              <div id="fetched-models-row" class="endpoint-row hidden">
+                <select id="brain-model-select" class="glass-select compact-select" aria-label="Fetched Models"></select>
+              </div>
               <div class="endpoint-row">
                 <input
                   id="brain-model-input"
                   class="glass-input"
                   type="text"
-                  list="brain-model-list"
-                  placeholder="Pick fetched model or type any model ID…"
+                  placeholder="auto (latest live) — or type any model ID"
                 />
-                <datalist id="brain-model-list"></datalist>
-                <button id="btn-brain-model-fetch" class="mini-pill" type="button" title="Fetch live models from provider API">
+                <button id="btn-brain-model-fetch" class="mini-pill" type="button" title="Fetch latest models live from provider API">
                   ↻ Fetch
                 </button>
                 <button id="btn-brain-model-save" class="mini-pill accent" type="button">Save</button>

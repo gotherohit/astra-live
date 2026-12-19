@@ -887,6 +887,11 @@ body {
   user-select: none;
 }
 
+.mini-toggle.disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
 .mini-toggle input {
   display: none;
 }

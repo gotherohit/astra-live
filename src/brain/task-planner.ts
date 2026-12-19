@@ -4,7 +4,11 @@ import type { ResolvedCredentials } from '../config/astra-creds';
 import { formatControlMapHints, snapshotActiveControls } from '../driver/uia-win32';
 import { getActiveWindowTitle, listOpenWindows } from '../driver/windows-win32';
 import type { BrainMode, DisplayMetrics, ScreenFrame } from '../shared/types';
-import { AnthropicVisionBrain, OpenAICompatibleVisionBrain } from './byok-brains';
+import {
+  AnthropicVisionBrain,
+  OpenAICompatibleVisionBrain,
+  resolveEffectiveBrainModel
+} from './byok-brains';
 import { CodexBrainClient } from './codex-brain';
 import type { ActionExecutor } from './executor';
 import { matchFastLocalIntent, normalizeVoiceCommand } from './fast-intent';
@@ -170,10 +174,11 @@ export class TaskPlanner {
         if (!creds.openaiApiKey) {
           throw new Error('OpenAI API key required for OpenAI API Brain.');
         }
+        const model = await resolveEffectiveBrainModel('openai-api', creds.openaiBrainModel, creds);
         const oaiBrain = new OpenAICompatibleVisionBrain({
           apiKey: creds.openaiApiKey,
           baseUrl: 'https://api.openai.com/v1',
-          model: creds.openaiBrainModel,
+          model,
           providerLabel: 'OpenAI'
         });
         return await oaiBrain.runGoal(normalizedGoal, callbacks, controller.signal);
@@ -183,10 +188,8 @@ export class TaskPlanner {
         if (!creds.anthropicApiKey) {
           throw new Error('Anthropic API key required for Claude API Brain.');
         }
-        const claudeBrain = new AnthropicVisionBrain(
-          creds.anthropicApiKey,
-          creds.claudeBrainModel
-        );
+        const model = await resolveEffectiveBrainModel('claude-api', creds.claudeBrainModel, creds);
+        const claudeBrain = new AnthropicVisionBrain(creds.anthropicApiKey, model);
         return await claudeBrain.runGoal(normalizedGoal, callbacks, controller.signal);
       }
 
@@ -194,10 +197,11 @@ export class TaskPlanner {
         if (!creds.openRouterApiKey) {
           throw new Error('OpenRouter API key required for OpenRouter Brain.');
         }
+        const model = await resolveEffectiveBrainModel('openrouter-api', creds.openRouterModel, creds);
         const orBrain = new OpenAICompatibleVisionBrain({
           apiKey: creds.openRouterApiKey,
           baseUrl: 'https://openrouter.ai/api/v1',
-          model: creds.openRouterModel,
+          model,
           providerLabel: 'OpenRouter',
           extraHeaders: {
             'HTTP-Referer': 'https://astra.local',
@@ -208,10 +212,11 @@ export class TaskPlanner {
       }
 
       if (mode === 'custom-api') {
+        const model = await resolveEffectiveBrainModel('custom-api', creds.customModel, creds);
         const customBrain = new OpenAICompatibleVisionBrain({
           apiKey: creds.customApiKey ?? '',
           baseUrl: creds.customBaseUrl,
-          model: creds.customModel,
+          model,
           providerLabel: 'Custom API'
         });
         return await customBrain.runGoal(normalizedGoal, callbacks, controller.signal);
@@ -220,7 +225,12 @@ export class TaskPlanner {
       if (!creds.geminiApiKey) {
         throw new Error('Gemini API key required for Gemini Vision Brain.');
       }
-      const geminiBrain = new GeminiVisionBrain(creds.geminiApiKey, creds.geminiVisionModel);
+      const geminiModel = await resolveEffectiveBrainModel(
+        'gemini-vision',
+        creds.geminiVisionModel,
+        creds
+      );
+      const geminiBrain = new GeminiVisionBrain(creds.geminiApiKey, geminiModel);
       return await geminiBrain.runGoal(normalizedGoal, callbacks, controller.signal);
     } finally {
       if (this.activeAbort === controller) {

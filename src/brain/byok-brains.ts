@@ -392,17 +392,19 @@ export async function fetchAvailableBrainModels(
         headers: { Authorization: `Bearer ${creds.openaiApiKey}` }
       });
       if (!res.ok) return { models: [], error: `OpenAI HTTP ${res.status}` };
-      const json = (await res.json()) as { data?: Array<{ id?: string }> };
+      const json = (await res.json()) as { data?: Array<{ id?: string; created?: number }> };
       const ids = (json.data ?? [])
-        .map((m) => m.id ?? '')
         .filter(
-          (id) =>
-            /^(gpt-|o1|o3|o4|chatgpt-)/i.test(id) &&
-            !/audio|realtime|tts|whisper|embedding|dall-e|moderation|transcribe|search/i.test(id)
+          (m) =>
+            typeof m.id === 'string' &&
+            /^(gpt-|o\d|chatgpt-)/i.test(m.id) &&
+            !/audio|realtime|tts|whisper|embedding|dall-e|moderation|transcribe|search|instruct|babbage|davinci/i.test(
+              m.id
+            )
         )
-        .sort()
-        .reverse();
-      return { models: ids.slice(0, 80) };
+        .sort((a, b) => (b.created ?? 0) - (a.created ?? 0))
+        .map((m) => m.id!);
+      return { models: ids.slice(0, 100) };
     }
 
     if (brainMode === 'claude-api') {
@@ -482,4 +484,47 @@ export async function fetchAvailableBrainModels(
   } catch (err) {
     return { models: [], error: err instanceof Error ? err.message : String(err) };
   }
+}
+
+const resolvedAutoModelCache = new Map<string, { model: string; at: number }>();
+
+/**
+ * Resolves `'auto'` (or empty) to the newest live model from the provider's `/models` API,
+ * cached for 10 minutes so new model series are picked up automatically with zero hardcoding.
+ */
+export async function resolveEffectiveBrainModel(
+  brainMode: string,
+  configuredModel: string,
+  creds: {
+    openaiApiKey: string | null;
+    anthropicApiKey: string | null;
+    openRouterApiKey: string | null;
+    geminiApiKey: string | null;
+    customApiKey: string | null;
+    customBaseUrl: string;
+  }
+): Promise<string> {
+  const trimmed = configuredModel.trim();
+  if (trimmed && trimmed.toLowerCase() !== 'auto') {
+    return trimmed;
+  }
+
+  const cached = resolvedAutoModelCache.get(brainMode);
+  if (cached && Date.now() - cached.at < 10 * 60 * 1000) {
+    return cached.model;
+  }
+
+  const { models, error } = await fetchAvailableBrainModels(brainMode, creds);
+  if (models.length === 0) {
+    throw new Error(
+      `Could not auto-discover latest model for ${brainMode}${error ? ` (${error})` : ''}. Enter a model ID in Settings.`
+    );
+  }
+
+  // Prefer fast/mini/sonnet/flash vision models for low-latency desktop control, else newest available
+  const preferred =
+    models.find((m) => /mini|fast|sonnet|flash/i.test(m)) ?? models[0];
+  resolvedAutoModelCache.set(brainMode, { model: preferred, at: Date.now() });
+  console.log(`[Brain] Auto-selected latest ${brainMode} model: ${preferred}`);
+  return preferred;
 }

@@ -710,6 +710,15 @@ class AstraLiveApp {
     const prevBrain = this.settings.brainMode;
     this.settings = { ...this.settings, ...partial };
 
+    // 1 fps background screen streaming only applies to Direct Live WebSocket mode.
+    // Smart Brains capture fresh screenshots on demand per step.
+    const supportsContinuousStream =
+      this.settings.brainMode === 'direct' &&
+      (this.settings.provider === 'gemini' || this.settings.provider === 'openai');
+    if (!supportsContinuousStream && this.settings.screenStreamEnabled) {
+      this.settings.screenStreamEnabled = false;
+    }
+
     if (this.settings.screenStreamEnabled !== prevStream) {
       if (this.settings.screenStreamEnabled) {
         this.capture.start();

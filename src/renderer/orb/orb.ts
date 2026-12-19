@@ -80,8 +80,9 @@ const btnBrainKey = document.getElementById('btn-brain-key') as HTMLButtonElemen
 const brainModelBox = document.getElementById('brain-model-box') as HTMLElement;
 const customUrlRow = document.getElementById('custom-url-row') as HTMLElement;
 const brainBaseUrlInput = document.getElementById('brain-baseurl-input') as HTMLInputElement;
+const fetchedModelsRow = document.getElementById('fetched-models-row') as HTMLElement;
+const brainModelSelect = document.getElementById('brain-model-select') as HTMLSelectElement;
 const brainModelInput = document.getElementById('brain-model-input') as HTMLInputElement;
-const brainModelList = document.getElementById('brain-model-list') as HTMLDataListElement;
 const btnBrainModelFetch = document.getElementById('btn-brain-model-fetch') as HTMLButtonElement;
 const btnBrainModelSave = document.getElementById('btn-brain-model-save') as HTMLButtonElement;
 
@@ -422,6 +423,14 @@ function renderSettings(status: LiveStatus): void {
     if (brain === 'custom-api' && document.activeElement !== brainBaseUrlInput) {
       brainBaseUrlInput.value = cfg.customBaseUrl;
     }
+    const brainKeyOk =
+      brain === 'custom-api' ||
+      brain === 'openrouter-api' ||
+      (brainKp !== null && getKeyBadgeState(status, brainKp).hasKey);
+    if (activeTab === 'settings' && brainKeyOk && lastAutoFetchedBrain !== brain) {
+      lastAutoFetchedBrain = brain;
+      void triggerFetchBrainModels(brain, true);
+    }
   }
 }
 
@@ -487,6 +496,22 @@ function renderStatus(status: LiveStatus): void {
     ? `Screen · ${status.captureStats.framesCaptured}f`
     : 'Screen 1 fps';
 
+  const isDirectRealtime =
+    status.settings.brainMode === 'direct' &&
+    (status.settings.provider === 'gemini' || status.settings.provider === 'openai');
+  const screenToggleLabel = toggleScreen.closest('.mini-toggle') as HTMLElement | null;
+  toggleScreen.disabled = !isDirectRealtime;
+  if (screenToggleLabel) {
+    screenToggleLabel.classList.toggle('disabled', !isDirectRealtime);
+    screenToggleLabel.title = isDirectRealtime
+      ? '1 fps diffed screen stream for Direct Live mode'
+      : 'Smart Brain captures screenshots on demand automatically (1 fps stream is only for Direct Live)';
+  }
+  if (!isDirectRealtime) {
+    toggleScreen.checked = false;
+    captureMeta.textContent = 'Vision: On-demand ✓';
+  }
+
   renderActivity(status);
   renderSettings(status);
 }
@@ -532,6 +557,8 @@ providerSelect.addEventListener('change', () => {
 
 brainSelect.addEventListener('change', () => {
   keyPanel.classList.add('hidden');
+  fetchedModelsRow.classList.add('hidden');
+  brainModelSelect.innerHTML = '';
   window.astraOrb.updateSettings({ brainMode: brainSelect.value as BrainMode });
 });
 
@@ -605,32 +632,59 @@ btnWhisperUrlSave.addEventListener('click', async () => {
   renderStatus(next);
 });
 
-btnBrainModelFetch.addEventListener('click', async () => {
-  const brain = brainSelect.value as BrainMode;
-  btnBrainModelFetch.disabled = true;
-  btnBrainModelFetch.textContent = '…';
+let lastAutoFetchedBrain: string | null = null;
+
+async function triggerFetchBrainModels(brain: BrainMode, silent = false): Promise<void> {
+  if (!silent) {
+    btnBrainModelFetch.disabled = true;
+    btnBrainModelFetch.textContent = '…';
+  }
   try {
     const res = await window.astraOrb.fetchBrainModels(brain);
-    brainModelList.innerHTML = '';
-    for (const id of res.models) {
-      const opt = document.createElement('option');
-      opt.value = id;
-      brainModelList.appendChild(opt);
-    }
+    if (brainSelect.value !== brain) return;
+    brainModelSelect.innerHTML = '';
     if (res.models.length > 0) {
-      btnBrainModelFetch.textContent = `${res.models.length} ✓`;
-      brainModelInput.focus();
-    } else {
+      const autoOpt = document.createElement('option');
+      autoOpt.value = 'auto';
+      autoOpt.textContent = `auto (latest from ${res.models.length} live models)`;
+      brainModelSelect.appendChild(autoOpt);
+      for (const id of res.models) {
+        const opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = id;
+        brainModelSelect.appendChild(opt);
+      }
+      fetchedModelsRow.classList.remove('hidden');
+      if (!silent) btnBrainModelFetch.textContent = `${res.models.length} ✓`;
+    } else if (!silent) {
+      fetchedModelsRow.classList.add('hidden');
       btnBrainModelFetch.textContent = res.error ? 'Err' : '0';
     }
-    setTimeout(() => {
+    if (!silent) {
+      setTimeout(() => {
+        btnBrainModelFetch.textContent = '↻ Fetch';
+        btnBrainModelFetch.disabled = false;
+      }, 2200);
+    }
+  } catch {
+    if (!silent) {
       btnBrainModelFetch.textContent = '↻ Fetch';
       btnBrainModelFetch.disabled = false;
-    }, 2200);
-  } catch {
-    btnBrainModelFetch.textContent = '↻ Fetch';
-    btnBrainModelFetch.disabled = false;
+    }
   }
+}
+
+brainModelSelect.addEventListener('change', () => {
+  if (brainModelSelect.value) {
+    brainModelInput.value = brainModelSelect.value;
+    btnBrainModelSave.click();
+  }
+});
+
+btnBrainModelFetch.addEventListener('click', () => {
+  const brain = brainSelect.value as BrainMode;
+  lastAutoFetchedBrain = brain;
+  void triggerFetchBrainModels(brain, false);
 });
 
 btnBrainModelSave.addEventListener('click', async () => {

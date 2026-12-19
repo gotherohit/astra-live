@@ -66,13 +66,13 @@ export interface LiveConfigFile {
 }
 
 export const DEFAULT_GEMINI_LIVE_MODEL = 'gemini-live-1';
-export const DEFAULT_GEMINI_VISION_MODEL = 'gemini-flash-latest';
-export const DEFAULT_OPENAI_REALTIME_MODEL = 'gpt-4o-realtime-preview';
-export const DEFAULT_OPENAI_BRAIN_MODEL = 'gpt-4.1-mini';
-export const DEFAULT_CLAUDE_BRAIN_MODEL = 'claude-sonnet-4-5';
-export const DEFAULT_OPENROUTER_MODEL = 'anthropic/claude-sonnet-4';
+export const DEFAULT_GEMINI_VISION_MODEL = 'auto';
+export const DEFAULT_OPENAI_REALTIME_MODEL = 'gpt-realtime';
+export const DEFAULT_OPENAI_BRAIN_MODEL = 'auto';
+export const DEFAULT_CLAUDE_BRAIN_MODEL = 'auto';
+export const DEFAULT_OPENROUTER_MODEL = 'auto';
 export const DEFAULT_CUSTOM_BASE_URL = 'http://127.0.0.1:11434/v1';
-export const DEFAULT_CUSTOM_MODEL = 'qwen2.5vl';
+export const DEFAULT_CUSTOM_MODEL = 'auto';
 export const DEFAULT_WHISPER_SERVER_URL = 'http://127.0.0.1:8178/inference';
 export const DEFAULT_WHISPER_WS_URL = 'ws://127.0.0.1:8179/ws';
 
