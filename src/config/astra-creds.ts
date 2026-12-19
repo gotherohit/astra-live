@@ -37,6 +37,7 @@ export interface ResolvedCredentials {
   whisperInstallDir: string;
   whisperBinaryPath: string | null;
   whisperModelPath: string | null;
+  onboardingCompleted: boolean;
 }
 
 export interface LiveConfigFile {
@@ -61,6 +62,7 @@ export interface LiveConfigFile {
   whisperInstallDir?: string;
   whisperBinaryPath?: string;
   whisperModelPath?: string;
+  onboardingCompleted?: boolean;
 }
 
 export const DEFAULT_GEMINI_LIVE_MODEL = 'gemini-live-1';
@@ -346,7 +348,8 @@ export function loadAstraCredentials(options?: {
     whisperModelPath:
       asNonEmptyString(liveCfg?.whisperModelPath) ??
       asNonEmptyString(env.ASTRA_LIVE_WHISPER_MODEL) ??
-      null
+      null,
+    onboardingCompleted: liveCfg?.onboardingCompleted === true
   };
 }
 

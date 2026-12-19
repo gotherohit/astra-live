@@ -24,6 +24,12 @@ const entries = [
     entryPoint: path.join(rendererRoot, 'history', 'history.ts'),
     outFile: path.join(distRendererRoot, 'history', 'history.js'),
     staticFiles: ['index.html', 'history.css']
+  },
+  {
+    name: 'welcome',
+    entryPoint: path.join(rendererRoot, 'welcome', 'welcome.ts'),
+    outFile: path.join(distRendererRoot, 'welcome', 'welcome.js'),
+    staticFiles: ['index.html', 'welcome.css']
   }
 ];
 

@@ -26,6 +26,9 @@ export const IPC = {
   HISTORY_READ: 'history:read',
   HISTORY_DELETE: 'history:delete',
 
+  // Welcome -> Main
+  WELCOME_COMPLETE: 'welcome:complete',
+
   // Main -> Orb
   ORB_STATUS_CHANGED: 'orb:status-changed',
   ORB_AUDIO_OUTPUT: 'orb:audio-output',

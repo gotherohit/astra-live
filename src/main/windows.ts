@@ -17,6 +17,7 @@ export class WindowManager {
   private orbWindow: BrowserWindow | null = null;
   private overlayWindow: BrowserWindow | null = null;
   private historyWindow: BrowserWindow | null = null;
+  private welcomeWindow: BrowserWindow | null = null;
   private orbExpanded = false;
   private layoutMode: CapsuleLayoutMode = 'idle';
 
@@ -26,6 +27,10 @@ export class WindowManager {
 
   getOverlayWindow(): BrowserWindow | null {
     return this.overlayWindow;
+  }
+
+  getWelcomeWindow(): BrowserWindow | null {
+    return this.welcomeWindow;
   }
 
   createWindows(): void {
@@ -284,7 +289,61 @@ export class WindowManager {
     this.historyWindow = win;
   }
 
+  openWelcomeWindow(): void {
+    if (this.welcomeWindow && !this.welcomeWindow.isDestroyed()) {
+      this.welcomeWindow.focus();
+      return;
+    }
+
+    const workArea = screen.getPrimaryDisplay().workArea;
+    const width = 780;
+    const height = 540;
+    const x = Math.round(workArea.x + (workArea.width - width) / 2);
+    const y = Math.round(workArea.y + (workArea.height - height) / 2);
+
+    const win = new BrowserWindow({
+      x,
+      y,
+      width,
+      height,
+      transparent: true,
+      frame: false,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      alwaysOnTop: false,
+      hasShadow: false,
+      backgroundColor: '#00000000',
+      webPreferences: {
+        preload: path.join(__dirname, '..', 'preload', 'welcome.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: false
+      }
+    });
+
+    const htmlPath = path.join(__dirname, '..', 'renderer', 'welcome', 'index.html');
+    void win.loadFile(htmlPath);
+
+    win.on('closed', () => {
+      this.welcomeWindow = null;
+    });
+
+    this.welcomeWindow = win;
+  }
+
+  closeWelcomeWindow(): void {
+    if (this.welcomeWindow && !this.welcomeWindow.isDestroyed()) {
+      this.welcomeWindow.close();
+      this.welcomeWindow = null;
+    }
+  }
+
   closeAll(): void {
+    if (this.welcomeWindow && !this.welcomeWindow.isDestroyed()) {
+      this.welcomeWindow.close();
+    }
     if (this.historyWindow && !this.historyWindow.isDestroyed()) {
       this.historyWindow.close();
     }

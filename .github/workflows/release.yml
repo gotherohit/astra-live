@@ -1,7 +1,9 @@
-name: Release Windows Installer
+name: Build & Release Windows Installer
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
@@ -12,6 +14,9 @@ permissions:
 jobs:
   release-win:
     runs-on: windows-latest
+    env:
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      SIGNPATH_ORGANIZATION_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -25,6 +30,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Generate Cosmic Brand Assets
+        run: node scripts/generate-brand-assets.mjs
+
       - name: Build & Test
         run: |
           npm run build
@@ -34,7 +42,7 @@ jobs:
         run: npm run dist:win
 
       - name: Sign Windows Installer via SignPath (when configured)
-        if: ${{ secrets.SIGNPATH_API_TOKEN != '' && secrets.SIGNPATH_ORGANIZATION_ID != '' }}
+        if: env.SIGNPATH_API_TOKEN != '' && env.SIGNPATH_ORGANIZATION_ID != ''
         uses: signpath/github-action-submit-signing-request@v1
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -49,7 +57,7 @@ jobs:
           service-url: https://app.signpath.io/API/v1
 
       - name: Replace unsigned installer with signed build
-        if: ${{ secrets.SIGNPATH_API_TOKEN != '' && secrets.SIGNPATH_ORGANIZATION_ID != '' }}
+        if: env.SIGNPATH_API_TOKEN != '' && env.SIGNPATH_ORGANIZATION_ID != ''
         shell: pwsh
         run: |
           $signed = Get-Item "release/Astra-Live-Setup-signed.exe" -ErrorAction SilentlyContinue
@@ -76,7 +84,6 @@ jobs:
           path: |
             release/Astra-Live-Setup-*.exe
             release/Astra-Live-Setup-*.exe.blockmap
-            release/latest.yml
             release/SHA256SUMS.txt
 
       - name: Publish GitHub Release
@@ -92,5 +99,4 @@ jobs:
           files: |
             release/Astra-Live-Setup-*.exe
             release/Astra-Live-Setup-*.exe.blockmap
-            release/latest.yml
             release/SHA256SUMS.txt

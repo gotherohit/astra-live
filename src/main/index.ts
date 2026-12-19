@@ -33,6 +33,7 @@ import { TrayManager } from './tray';
 import { WindowManager } from './windows';
 
 const isSmokeTestMode = process.argv.includes('--smoke-test');
+const forceWelcomeMode = process.argv.includes('--welcome');
 
 const gotLock = isSmokeTestMode ? true : app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -170,6 +171,11 @@ class AstraLiveApp {
       } else {
         void triggerSmoke();
       }
+    } else if (!this.creds.onboardingCompleted || forceWelcomeMode) {
+      // First-run cosmic animated welcome & setup experience
+      const orbWin = this.windows.getOrbWindow();
+      orbWin?.hide();
+      this.windows.openWelcomeWindow();
     } else {
       // Auto-activate live listening on launch if credentials/local Ear are ready
       const orbWin = this.windows.getOrbWindow();
@@ -399,6 +405,16 @@ class AstraLiveApp {
 
     ipcMain.on(IPC.ORB_OPEN_HISTORY, () => {
       this.windows.openHistoryWindow();
+    });
+
+    ipcMain.on(IPC.WELCOME_COMPLETE, () => {
+      saveLiveConfig({ onboardingCompleted: true });
+      this.creds = loadAstraCredentials();
+      this.windows.closeWelcomeWindow();
+      this.showCapsule();
+      if (this.hasProviderReady(this.settings.provider) && this.settings.provider !== 'whisper-local' && this.settings.provider !== 'whisper-ws') {
+        void this.toggleListen();
+      }
     });
 
     ipcMain.handle(IPC.HISTORY_LIST, () => this.transcripts.listSessions());
@@ -703,6 +719,10 @@ class AstraLiveApp {
     const status = this.getStatus();
     this.tray?.update(status);
     this.sendToOrb(IPC.ORB_STATUS_CHANGED, status);
+    const welcomeWin = this.windows.getWelcomeWindow();
+    if (welcomeWin && !welcomeWin.isDestroyed()) {
+      welcomeWin.webContents.send(IPC.ORB_STATUS_CHANGED, status);
+    }
   }
 
   showCapsule(): void {

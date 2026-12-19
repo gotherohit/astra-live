@@ -16,6 +16,7 @@ asarUnpack:
 
 win:
   signAndEditExecutable: false
+  icon: assets/icon.ico
   target:
     - target: nsis
       arch:
@@ -28,3 +29,9 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: Astra Live
+  runAfterFinish: true
+  installerIcon: assets/icon.ico
+  uninstallerIcon: assets/icon.ico
+  installerHeaderIcon: assets/icon.ico
+  installerSidebar: assets/installerSidebar.bmp
+  installerHeader: assets/installerHeader.bmp
