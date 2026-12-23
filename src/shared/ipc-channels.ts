@@ -13,6 +13,8 @@ export const IPC = {
   ORB_SAVE_API_KEY: 'orb:save-api-key',
   ORB_SAVE_ENDPOINT_CONFIG: 'orb:save-endpoint-config',
   ORB_FETCH_BRAIN_MODELS: 'orb:fetch-brain-models',
+  ORB_FETCH_LIVE_MODELS: 'orb:fetch-live-models',
+  ORB_CHOOSE_LIVE_MODEL: 'orb:choose-live-model',
   ORB_LOCAL_WHISPER_CONTROL: 'orb:local-whisper-control',
   ORB_LOCAL_WHISPER_INSTALL: 'orb:local-whisper-install',
   ORB_PICK_WHISPER_DIR: 'orb:pick-whisper-dir',
@@ -20,6 +22,7 @@ export const IPC = {
   ORB_CHATGPT_SIGNIN: 'orb:chatgpt-signin',
   ORB_STOP_SPEAKING: 'orb:stop-speaking',
   ORB_AUDIO_INPUT: 'orb:audio-input',
+  ORB_MIC_PROBLEM: 'orb:mic-problem',
   ORB_CLOSE_APP: 'orb:close-app',
   ORB_DRAG_MOVE: 'orb:drag-move',
 
@@ -46,11 +49,15 @@ export const IPC = {
   OVERLAY_CAPTION: 'overlay:caption',
   OVERLAY_SHOW_APPROVAL: 'overlay:show-approval',
   OVERLAY_SHOW_CLARIFICATION: 'overlay:show-clarification',
-  OVERLAY_CLEAR: 'overlay:clear',
+  OVERLAY_CLOSE_CARD: 'overlay:close-card',
+  OVERLAY_QUESTION: 'overlay:question',
+  OVERLAY_ASK_CLOSE: 'overlay:ask-close',
 
   // Overlay -> Main
-  OVERLAY_SET_INTERACTIVE: 'overlay:set-interactive',
+  OVERLAY_BARS: 'overlay:bars',
   OVERLAY_EMPTY: 'overlay:empty',
+  OVERLAY_DRAWING_CLOSED: 'overlay:drawing-closed',
+  OVERLAY_QUESTION_CLOSED: 'overlay:question-closed',
   OVERLAY_APPROVAL_REPLY: 'overlay:approval-reply',
   OVERLAY_CLARIFICATION_REPLY: 'overlay:clarification-reply'
 } as const;

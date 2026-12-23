@@ -1,4 +1,4 @@
-# Astra Live `v0.1.0-beta.9`
+# Astra Live `v0.1.0-beta.10`
 
 > [!WARNING]
 > **Early Public Beta (Work in Progress):** Astra Live is under active development and still has rough edges — including voice recognition tuning, multi-monitor edge cases, and occasional misclicks on complex web UIs. Significant improvements are planned. Please test carefully and share feedback or bug reports!
@@ -15,9 +15,20 @@
 - **Pluggable Vision & Action Brains**:
   - **ChatGPT Subscription** (via official Codex CLI sign-in)
   - **Anthropic Claude API**, **OpenAI API**, **OpenRouter (any vision model)**, **Gemini Vision**, **Custom OpenAI-Compatible** (Ollama / LM Studio / vLLM), and **Antigravity (`agy`)**.
-- **Click-Through Visual Overlay & Whiteboard**: Renders an animated AI cursor, focus highlights, click ripples, persistent voice-answerable clarification prompts, approval cards, and SVG whiteboard diagrams/arrows/notes on top of any Windows app.
-- **Native Win32 Input & UI Automation (`koffi`)**: Direct C FFI to `user32.dll`, `ole32.dll`, and `oleaut32.dll` (`IUIAutomation`) for deterministic element grounding — zero PowerShell and zero AMSI warnings.
-- **Safety & Human Takeover**: Mandatory approval cards for sensitive actions, instant pause on `Esc` or deliberate mouse movement, silent by default (opt-in Voice Replies), and separate session history in `~/.astra/live-sessions/`.
+- **Click-Through Visual Overlay & Whiteboard**: Renders an animated AI cursor, focus highlights, click ripples, persistent voice-answerable clarification prompts, approval cards, and hand-drawn diagrams, arrows and notes on top of any Windows app.
+- **Native Win32 Input & UI Automation (`koffi`)**: Direct C FFI to `user32.dll`, `ole32.dll`, and `oleaut32.dll` (`IUIAutomation`) for exact element grounding. PowerShell is used only to read the list of installed apps.
+- **Safety & Human Takeover**: Approval cards for sensitive actions, instant pause on `Esc` or deliberate mouse movement, silent by default (opt-in Voice Replies), and separate session history in `~/.astra/live-sessions/`.
+
+- **Opens any installed app**: Finds everything in the Start menu by its everyday name ("open Excel", "open Premiere Pro").
+- **Starts sooner, clicks more reliably**: Harmless steps such as opening an app can begin before you finish speaking, several steps run in one go, and each click checks where the control is right now.
+- **Live audio + video brain**: One live model (Gemini Live or OpenAI Realtime) hears you and sees your screen. The fastest option; it streams your screen to that provider while a session runs.
+- **Draws and explains**: Paints with the mouse in apps such as Paint, and sketches hand-drawn diagrams on top of your screen until you close them. A stronger model draws much better.
+- **Creates pictures** with your Gemini or OpenAI key, always after asking you first.
+- **Ask before acting**: Careful, Balanced (default) or Hands-free. Payments, passwords and system changes always ask. Approve by voice ("yes" / "no") or with the card.
+- **Fast model first** (ChatGPT brain): A quick model handles simple requests and hands harder work, such as detailed drawings, to the model you choose.
+- **Keeps up with new models**: If a provider retires a model, Astra Live switches to the next best one and tells you.
+
+How it works inside: [docs/hear-target-see.md](docs/hear-target-see.md).
 
 ## Installing on Windows (Beta)
 
@@ -41,7 +52,7 @@ If you prefer to verify the download or build it yourself:
 
 - **Verify SHA-256 checksum** (compare against the checksum posted on the GitHub Release):
   ```powershell
-  Get-FileHash .\Astra-Live-Setup-0.1.0-beta.1.exe -Algorithm SHA256
+  Get-FileHash .\Astra-Live-Setup-0.1.0-beta.10.exe -Algorithm SHA256
   ```
 - **Or run directly from source**:
   ```bash
@@ -52,7 +63,8 @@ If you prefer to verify the download or build it yourself:
 
 ### Shortcuts & Controls
 
-- **`Ctrl+Shift+Space`**: Toggle voice listening globally.
+- **Live model** (Settings → Voice Ear, for Gemini Live and OpenAI Realtime): leave it on Auto, pick another live model, or type its name. It is tested before it is saved.
+- **`Ctrl+Shift+Space`**: Toggle voice listening globally. If another program already uses it, Astra Live takes `Alt+Shift+Space` (or `Ctrl+Shift+F9`) and tells you.
 - **`Esc` or deliberate mouse movement**: Immediately pause automation and take control.
 - **Orb emblem click / drag**: Click to expand/collapse the panel; drag to reposition anywhere on screen.
 - **Expand button (`⌘`)**: Open the **Activity** and **Settings** tabs (Voice Ear, Action Brain, Local Whisper installer, API keys, Voice Replies, Screen Stream, Session History).
@@ -82,7 +94,7 @@ npm run dist:win    # Build Windows x64 NSIS installer (release/Astra-Live-Setup
 
 ## Release & Code Signing Roadmap
 
-Tagging a release (e.g. `git tag v0.1.0-beta.3 && git push origin v0.1.0-beta.3`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build, test, and publish `Astra-Live-Setup-<version>.exe` and `SHA256SUMS.txt` on Windows x64.
+Tagging a release (e.g. `git tag v0.1.0-beta.10 && git push origin v0.1.0-beta.10`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build, test, and publish `Astra-Live-Setup-<version>.exe` and `SHA256SUMS.txt` on Windows x64.
 
 Once Astra Live graduates from early beta, Windows Authenticode code signing (via Azure Trusted Signing, SignPath, or another trusted signing provider) will be enabled in the release workflow so installers run cleanly without SmartScreen or Smart App Control warnings.
 

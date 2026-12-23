@@ -86,19 +86,30 @@ export interface ProviderConfigSummary {
   openRouterModel: string;
   geminiVisionModel: string;
   codexBrainModel: string;
+  /** 'auto' or the live model that the user chose. */
+  geminiLiveModel: string;
+  openaiLiveModel: string;
   customBaseUrl: string;
   customModel: string;
   whisperServerUrl: string;
   whisperWsUrl: string;
 }
 
+/** How often Astra Live asks before it acts. */
+export type AskMode = 'careful' | 'balanced' | 'handsfree';
+
 export interface AppSettings {
+  askMode: AskMode;
   /** Silent by default: Astra Live only speaks when explicitly enabled. */
   voiceRepliesEnabled: boolean;
   /** Whether the 1 fps screen capture stream is currently active. */
   screenStreamEnabled: boolean;
   /** Whether human takeover detection pauses automation on mouse/Esc. */
   takeoverGuardEnabled: boolean;
+  /** Whether screen recordings and screenshots show the capsule and overlay. */
+  visibleInRecordings: boolean;
+  /** A quick model starts each ChatGPT task; the chosen one takes over if it gets stuck. */
+  fastModelFirst: boolean;
   /** Active Realtime Voice Ear provider. */
   provider: RealtimeProvider;
   /** Action Brain that plans & executes desktop steps from screenshots + UIA. */
@@ -130,6 +141,8 @@ export interface LiveStatus {
   providerConfig: ProviderConfigSummary;
   settings: AppSettings;
   captureStats: CaptureStats;
+  /** Keys that start and stop listening; null when other programs have taken them all. */
+  shortcut: string | null;
 }
 
 export interface AudioChunkPayload {
@@ -237,7 +250,7 @@ export interface ScreenAnnotationCommand {
   ttlMs?: number;
 }
 
-export type WhiteboardAction = 'arrow' | 'circle' | 'box' | 'note' | 'diagram' | 'path' | 'clear';
+export type WhiteboardAction = 'arrow' | 'circle' | 'box' | 'note' | 'diagram' | 'clear';
 
 export interface WhiteboardDrawCommand {
   id: string;
@@ -250,10 +263,13 @@ export interface WhiteboardDrawCommand {
   height?: number;
   title?: string;
   text?: string;
+  /** Diagram boxes: "Name" or "Name | detail". */
   nodes?: string[];
-  points?: NormalizedPoint[];
+  /** Diagram arrows: "A -> B: label". */
+  edges?: string[];
+  /** The control that is meant, exactly where it is. */
+  rect?: NormalizedRect;
   color?: string;
-  ttlMs?: number;
 }
 
 export interface ApprovalRequest {
@@ -261,6 +277,8 @@ export interface ApprovalRequest {
   title: string;
   description: string;
   actionSummary: string;
+  /** Offer one yes for all actions of this kind until the task ends. */
+  canAllowForTask?: boolean;
   targetPoint?: NormalizedPoint;
   targetRect?: NormalizedRect;
 }
@@ -268,6 +286,7 @@ export interface ApprovalRequest {
 export interface ApprovalResponse {
   id: string;
   approved: boolean;
+  forTask?: boolean;
 }
 
 export interface ClarificationPrompt {

@@ -6,6 +6,7 @@ import { parseHotkey, VK_ESCAPE, VK_RETURN, VK_TAB } from './keymap';
 const INPUT_MOUSE = 0;
 const INPUT_KEYBOARD = 1;
 
+const MOUSEEVENTF_MOVE_ABSOLUTE = 0x0001 | 0x4000 | 0x8000; // move, whole desktop, absolute
 const MOUSEEVENTF_LEFTDOWN = 0x0002;
 const MOUSEEVENTF_LEFTUP = 0x0004;
 const MOUSEEVENTF_RIGHTDOWN = 0x0008;
@@ -337,6 +338,44 @@ export class Win32Driver {
     this.recordProgrammaticPosition(toX, toY);
   }
 
+  /**
+   * Moves by sending a real mouse event. Drawing apps ignore positions that were
+   * only set with SetCursorPos while the button is down.
+   */
+  private slidePhysical(x: number, y: number, area: ScreenMetrics): void {
+    this.recordProgrammaticPosition(x, y);
+    const at = (v: number, start: number, size: number) => Math.round(((v - start) * 65535) / Math.max(1, size - 1));
+    this.sendInputs([
+      makeMouseInput(
+        MOUSEEVENTF_MOVE_ABSOLUTE,
+        0,
+        at(x, area.virtualX, area.virtualWidth),
+        at(y, area.virtualY, area.virtualHeight)
+      )
+    ]);
+  }
+
+  /** One pen stroke. The button is always released, also when it is stopped halfway. */
+  async strokePhysical(path: PhysicalPoint[], signal?: AbortSignal): Promise<void> {
+    if (path.length === 0 || signal?.aborted) return;
+    const area = this.getScreenMetrics();
+    this.movePhysical(path[0].x, path[0].y);
+    this.slidePhysical(path[0].x, path[0].y, area);
+    await sleep(8);
+    this.sendInputs([makeMouseInput(MOUSEEVENTF_LEFTDOWN)]);
+    try {
+      await sleep(8);
+      for (const point of path.slice(1)) {
+        if (signal?.aborted) return;
+        this.slidePhysical(point.x, point.y, area);
+        await sleep(6);
+      }
+      await sleep(8);
+    } finally {
+      this.sendInputs([makeMouseInput(MOUSEEVENTF_LEFTUP)]);
+    }
+  }
+
   async scrollPhysical(x: number, y: number, deltaY: number, deltaX = 0): Promise<void> {
     this.movePhysical(x, y);
     await sleep(16);
@@ -353,9 +392,10 @@ export class Win32Driver {
     this.sendInputs(inputs);
   }
 
-  async typeText(text: string, delayMs = 6): Promise<void> {
+  async typeText(text: string, delayMs = 6, signal?: AbortSignal): Promise<void> {
     if (!text) return;
     for (let i = 0; i < text.length; i++) {
+      if (signal?.aborted) return;
       const ch = text[i];
       if (ch === '\r') {
         continue;
@@ -404,6 +444,39 @@ export class Win32Driver {
     this.sendInputs(downInputs);
     await sleep(35);
     this.sendInputs(upInputs);
+  }
+
+  async tripleClickPhysical(x: number, y: number): Promise<void> {
+    await this.doubleClickPhysical(x, y);
+    await sleep(55);
+    await this.clickPhysical(x, y, 'left');
+  }
+
+  /** Keeps keys down for a while, as in a game. Always lets go, also when stopped. */
+  async holdKeys(spec: string[], ms: number, keepOn: () => boolean): Promise<void> {
+    const keys = parseHotkey(spec);
+    const flag = (k: { extended?: boolean }) => (k.extended ? KEYEVENTF_EXTENDEDKEY : 0);
+    this.sendInputs(keys.map((k) => makeKeyboardInput(k.vk, 0, flag(k))));
+    try {
+      const until = Date.now() + ms;
+      while (Date.now() < until && keepOn()) await sleep(Math.min(25, Math.max(1, until - Date.now())));
+    } finally {
+      this.sendInputs([...keys].reverse().map((k) => makeKeyboardInput(k.vk, 0, flag(k) | KEYEVENTF_KEYUP)));
+    }
+  }
+
+  /** Holds Ctrl, Shift or Alt during a mouse action, and always lets go again. */
+  async whileHolding(names: string[], run: () => Promise<void>): Promise<void> {
+    const keys = names.length > 0 ? parseHotkey(names) : [];
+    if (keys.length === 0) return run();
+    this.sendInputs(keys.map((k) => makeKeyboardInput(k.vk, 0, 0)));
+    try {
+      await sleep(20);
+      await run();
+      await sleep(20);
+    } finally {
+      this.sendInputs([...keys].reverse().map((k) => makeKeyboardInput(k.vk, 0, KEYEVENTF_KEYUP)));
+    }
   }
 
   // Normalized 1000x1000 convenience methods

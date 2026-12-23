@@ -14,6 +14,18 @@ const entries = [
     staticFiles: ['index.html', 'orb.css']
   },
   {
+    name: 'orb',
+    entryPoint: path.join(rendererRoot, 'orb', 'mic-worklet.ts'),
+    outFile: path.join(distRendererRoot, 'orb', 'mic-worklet.js'),
+    staticFiles: []
+  },
+  {
+    name: 'eye',
+    entryPoint: path.join(rendererRoot, 'eye', 'eye.ts'),
+    outFile: path.join(distRendererRoot, 'eye', 'eye.js'),
+    staticFiles: ['index.html']
+  },
+  {
     name: 'overlay',
     entryPoint: path.join(rendererRoot, 'overlay', 'overlay.ts'),
     outFile: path.join(distRendererRoot, 'overlay', 'overlay.js'),
@@ -55,7 +67,7 @@ async function build() {
       );
     }
   }
-  console.log('Built renderer bundles (orb, overlay).');
+  console.log('Built renderer bundles.');
 }
 
 build().catch((err) => {

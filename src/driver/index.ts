@@ -18,13 +18,17 @@ export {
   getActiveWindowRect,
   getWindowRectByHwnd,
   listOpenWindows,
+  getWorkingWindow,
+  isAstraInFront,
+  focusWindow,
   focusWindowByTitle
 } from './windows-win32';
 export type { DesktopWindowInfo, WindowRect } from './windows-win32';
 export {
-  snapshotActiveControls,
+  UiaSession,
   formatControlMapHints,
-  findBestControlMatch,
   sanitizeControlName
 } from './uia-win32';
 export type { UiControl, ControlRole, PhysicalDisplayBounds } from './uia-win32';
+export { UiMap, UiaProcessBackend } from './ui-map';
+export type { UiaBackend } from './ui-map';

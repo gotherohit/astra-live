@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type {
+  AskMode,
   BrainMode,
   KeyProvider,
   KeySource,
@@ -39,6 +40,10 @@ export interface ResolvedCredentials {
   whisperBinaryPath: string | null;
   whisperModelPath: string | null;
   onboardingCompleted: boolean;
+  visibleInRecordings: boolean;
+  /** A quick model starts each ChatGPT task; the chosen one takes over if it gets stuck. */
+  fastModelFirst: boolean;
+  askMode: AskMode;
 }
 
 export interface LiveConfigFile {
@@ -65,11 +70,20 @@ export interface LiveConfigFile {
   whisperBinaryPath?: string;
   whisperModelPath?: string;
   onboardingCompleted?: boolean;
+  visibleInRecordings?: boolean;
+  fastModelFirst?: boolean;
+  askMode?: AskMode;
 }
 
-export const DEFAULT_GEMINI_LIVE_MODEL = 'gemini-live-1';
+/** Anything unexpected in the file means the middle way, never the loosest. */
+function toAskMode(value: unknown): AskMode {
+  return value === 'careful' || value === 'handsfree' ? value : 'balanced';
+}
+
+/** The first one in models.json that exists. */
+export const DEFAULT_GEMINI_LIVE_MODEL = 'auto';
 export const DEFAULT_GEMINI_VISION_MODEL = 'auto';
-export const DEFAULT_OPENAI_REALTIME_MODEL = 'gpt-realtime';
+export const DEFAULT_OPENAI_REALTIME_MODEL = 'auto';
 export const DEFAULT_OPENAI_BRAIN_MODEL = 'auto';
 export const DEFAULT_CLAUDE_BRAIN_MODEL = 'auto';
 export const DEFAULT_OPENROUTER_MODEL = 'auto';
@@ -355,7 +369,10 @@ export function loadAstraCredentials(options?: {
       asNonEmptyString(liveCfg?.whisperModelPath) ??
       asNonEmptyString(env.ASTRA_LIVE_WHISPER_MODEL) ??
       null,
-    onboardingCompleted: liveCfg?.onboardingCompleted === true
+    onboardingCompleted: liveCfg?.onboardingCompleted === true,
+    visibleInRecordings: liveCfg?.visibleInRecordings === true,
+    fastModelFirst: liveCfg?.fastModelFirst !== false,
+    askMode: toAskMode(liveCfg?.askMode)
   };
 }
 
@@ -394,6 +411,8 @@ export function summarizeCredentials(creds: ResolvedCredentials): ProviderConfig
     openRouterModel: creds.openRouterModel,
     geminiVisionModel: creds.geminiVisionModel,
     codexBrainModel: creds.codexBrainModel,
+    geminiLiveModel: creds.geminiModel,
+    openaiLiveModel: creds.openaiModel,
     customBaseUrl: creds.customBaseUrl,
     customModel: creds.customModel,
     whisperServerUrl: creds.whisperServerUrl,

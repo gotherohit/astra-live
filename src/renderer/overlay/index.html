@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="./overlay.css" />
   </head>
   <body>
-    <svg id="whiteboard-svg" class="whiteboard-svg" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
+    <svg id="whiteboard-svg" class="whiteboard-svg"></svg>
     <div id="whiteboard-layer" class="layer"></div>
     <div id="highlights-layer" class="layer"></div>
     <div id="annotations-layer" class="layer"></div>
@@ -27,7 +27,22 @@
       </svg>
       <span id="ai-cursor-label" class="ai-cursor-label">Astra</span>
     </div>
-    <div id="caption-container" class="caption-container"></div>
+    <div id="board-toolbar" class="bar board-toolbar hidden">
+      <span id="board-toolbar-text">Say “close it” or press Esc</span>
+      <button id="board-keep" class="bar-btn hidden" type="button">Keep</button>
+      <button id="board-close" class="bar-btn primary" type="button">✕ Close</button>
+    </div>
+    <div class="top-stack">
+      <div id="question" class="bar question hidden" role="alert">
+        <span class="question-mark" aria-hidden="true">?</span>
+        <div>
+          <div id="question-text" class="question-text"></div>
+          <div class="question-hint">Speak or type your answer</div>
+        </div>
+        <button id="question-close" class="bar-btn" type="button" title="Close" aria-label="Close">✕</button>
+      </div>
+      <div id="caption-container" class="caption-container"></div>
+    </div>
     <div id="card-container" class="card-container"></div>
 
     <script src="./overlay.js"></script>

@@ -1,3 +1,4 @@
+import { isBoardEmpty, renderOnBoard } from './board';
 import type { AstraOverlayAPI } from '../../preload/overlay';
 import type {
   AiCursorCommand,
@@ -16,8 +17,6 @@ declare global {
   }
 }
 
-const whiteboardSvg = document.getElementById('whiteboard-svg') as unknown as SVGSVGElement;
-const whiteboardLayer = document.getElementById('whiteboard-layer') as HTMLElement;
 const highlightsLayer = document.getElementById('highlights-layer') as HTMLElement;
 const annotationsLayer = document.getElementById('annotations-layer') as HTMLElement;
 const ripplesLayer = document.getElementById('ripples-layer') as HTMLElement;
@@ -32,8 +31,8 @@ function checkEmptyAndHide(): void {
   const cursorVisible = !aiCursorEl.classList.contains('hidden');
   const hasAny =
     cursorVisible ||
-    whiteboardSvg.childElementCount > 0 ||
-    whiteboardLayer.childElementCount > 0 ||
+    !isBoardEmpty() ||
+    !questionEl.classList.contains('hidden') ||
     highlightsLayer.childElementCount > 0 ||
     annotationsLayer.childElementCount > 0 ||
     ripplesLayer.childElementCount > 0 ||
@@ -184,27 +183,32 @@ function renderApprovalCard(req: ApprovalRequest): void {
   const actions = document.createElement('div');
   actions.className = 'card-actions';
 
+  const reply = (approved: boolean, forTask = false) => {
+    cardContainer.innerHTML = '';
+    highlightsLayer.querySelector(`[data-id="approval-${req.id}"]`)?.remove();
+    window.astraOverlay.replyApproval({ id: req.id, approved, forTask });
+    checkEmptyAndHide();
+  };
   const denyBtn = document.createElement('button');
   denyBtn.className = 'card-btn danger';
   denyBtn.textContent = 'Deny';
-  denyBtn.addEventListener('click', () => {
-    cardContainer.innerHTML = '';
-    highlightsLayer.querySelector(`[data-id="approval-${req.id}"]`)?.remove();
-    window.astraOverlay.replyApproval({ id: req.id, approved: false });
-    checkEmptyAndHide();
-  });
+  denyBtn.addEventListener('click', () => reply(false));
 
   const approveBtn = document.createElement('button');
   approveBtn.className = 'card-btn primary';
   approveBtn.textContent = 'Approve';
-  approveBtn.addEventListener('click', () => {
-    cardContainer.innerHTML = '';
-    highlightsLayer.querySelector(`[data-id="approval-${req.id}"]`)?.remove();
-    window.astraOverlay.replyApproval({ id: req.id, approved: true });
-    checkEmptyAndHide();
-  });
+  approveBtn.addEventListener('click', () => reply(true));
 
-  actions.append(denyBtn, approveBtn);
+  actions.append(denyBtn);
+  if (req.canAllowForTask) {
+    const taskBtn = document.createElement('button');
+    taskBtn.className = 'card-btn';
+    taskBtn.textContent = 'Allow for this task';
+    taskBtn.title = 'Do not ask again for actions of this kind until the task ends';
+    taskBtn.addEventListener('click', () => reply(true, true));
+    actions.append(taskBtn);
+  }
+  actions.append(approveBtn);
   card.append(title, desc, summary, actions);
   cardContainer.appendChild(card);
 }
@@ -269,7 +273,7 @@ function renderAiCursor(cmd: AiCursorCommand): void {
   }
   aiCursorEl.style.left = toPercent(cmd.point.x);
   aiCursorEl.style.top = toPercent(cmd.point.y);
-  aiCursorLabel.textContent = cmd.label || 'Astra';
+  aiCursorLabel.textContent = cmd.label || 'Astra Live';
   aiCursorEl.classList.remove('hidden');
 }
 
@@ -313,178 +317,65 @@ function renderAnnotation(cmd: ScreenAnnotationCommand): void {
   }
 }
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
+const toolbar = document.getElementById('board-toolbar') as HTMLElement;
+const toolbarText = document.getElementById('board-toolbar-text') as HTMLElement;
+const keepButton = document.getElementById('board-keep') as HTMLButtonElement;
+const closeButton = document.getElementById('board-close') as HTMLButtonElement;
+const questionEl = document.getElementById('question') as HTMLElement;
+const questionText = document.getElementById('question-text') as HTMLElement;
+
+function askToClose(ask: boolean): void {
+  toolbar.classList.toggle('asking', ask);
+  keepButton.classList.toggle('hidden', !ask);
+  toolbarText.textContent = ask ? 'Done with this? Say “yes”, or “keep it”' : 'Say “close it” or press Esc';
+}
 
 function renderWhiteboard(cmd: WhiteboardDrawCommand): void {
-  if (cmd.action === 'clear') {
-    whiteboardSvg.innerHTML = '';
-    whiteboardLayer.innerHTML = '';
-    checkEmptyAndHide();
-    return;
-  }
-
-  const color = cmd.color ?? '#38BDF8';
-  const createdEls: Element[] = [];
-
-  if (cmd.action === 'arrow') {
-    const x1 = Math.max(0, Math.min(1000, cmd.x ?? 300));
-    const y1 = Math.max(0, Math.min(1000, cmd.y ?? 300));
-    const x2 = Math.max(0, Math.min(1000, cmd.toX ?? 500));
-    const y2 = Math.max(0, Math.min(1000, cmd.toY ?? 500));
-
-    // Smooth curved quadratic Bezier arrow
-    const mx = (x1 + x2) / 2;
-    const my = (y1 + y2) / 2 - 40;
-    const pathEl = document.createElementNS(SVG_NS, 'path');
-    pathEl.setAttribute('d', `M ${x1} ${y1} Q ${mx} ${my} ${x2} ${y2}`);
-    pathEl.setAttribute('class', 'wb-arrow-path');
-    pathEl.setAttribute('stroke', color);
-    whiteboardSvg.appendChild(pathEl);
-    createdEls.push(pathEl);
-
-    // Arrowhead triangle at (x2, y2)
-    const angle = Math.atan2(y2 - my, x2 - mx);
-    const headLen = 18;
-    const ax1 = x2 - headLen * Math.cos(angle - Math.PI / 6);
-    const ay1 = y2 - headLen * Math.sin(angle - Math.PI / 6);
-    const ax2 = x2 - headLen * Math.cos(angle + Math.PI / 6);
-    const ay2 = y2 - headLen * Math.sin(angle + Math.PI / 6);
-    const head = document.createElementNS(SVG_NS, 'polygon');
-    head.setAttribute('points', `${x2},${y2} ${ax1},${ay1} ${ax2},${ay2}`);
-    head.setAttribute('fill', color);
-    whiteboardSvg.appendChild(head);
-    createdEls.push(head);
-
-    if (cmd.text) {
-      const lbl = document.createElement('div');
-      lbl.className = 'wb-label-pill';
-      lbl.style.left = toPercent(mx);
-      lbl.style.top = toPercent(Math.max(40, my));
-      lbl.style.setProperty('--wb-color', color);
-      lbl.textContent = cmd.text;
-      whiteboardLayer.appendChild(lbl);
-      createdEls.push(lbl);
-    }
-  } else if (cmd.action === 'circle') {
-    const cx = Math.max(0, Math.min(1000, cmd.x ?? 500));
-    const cy = Math.max(0, Math.min(1000, cmd.y ?? 500));
-    const rx = Math.max(18, Math.min(300, (cmd.width ?? 90) / 2));
-    const ry = Math.max(18, Math.min(300, (cmd.height ?? 90) / 2));
-
-    const ellipse = document.createElementNS(SVG_NS, 'ellipse');
-    ellipse.setAttribute('cx', String(cx));
-    ellipse.setAttribute('cy', String(cy));
-    ellipse.setAttribute('rx', String(rx));
-    ellipse.setAttribute('ry', String(ry));
-    ellipse.setAttribute('class', 'wb-shape');
-    ellipse.setAttribute('stroke', color);
-    whiteboardSvg.appendChild(ellipse);
-    createdEls.push(ellipse);
-
-    if (cmd.text) {
-      const lbl = document.createElement('div');
-      lbl.className = 'wb-label-pill';
-      lbl.style.left = toPercent(cx);
-      lbl.style.top = toPercent(Math.max(30, cy - ry));
-      lbl.style.setProperty('--wb-color', color);
-      lbl.textContent = cmd.text;
-      whiteboardLayer.appendChild(lbl);
-      createdEls.push(lbl);
-    }
-  } else if (cmd.action === 'box') {
-    const bx = Math.max(0, Math.min(980, cmd.x ?? 350));
-    const by = Math.max(0, Math.min(980, cmd.y ?? 300));
-    const bw = Math.max(30, Math.min(1000 - bx, cmd.width ?? 220));
-    const bh = Math.max(30, Math.min(1000 - by, cmd.height ?? 140));
-
-    const rectEl = document.createElementNS(SVG_NS, 'rect');
-    rectEl.setAttribute('x', String(bx));
-    rectEl.setAttribute('y', String(by));
-    rectEl.setAttribute('width', String(bw));
-    rectEl.setAttribute('height', String(bh));
-    rectEl.setAttribute('rx', '12');
-    rectEl.setAttribute('class', 'wb-shape');
-    rectEl.setAttribute('stroke', color);
-    whiteboardSvg.appendChild(rectEl);
-    createdEls.push(rectEl);
-
-    if (cmd.text || cmd.title) {
-      const lbl = document.createElement('div');
-      lbl.className = 'wb-label-pill';
-      lbl.style.left = toPercent(bx + bw / 2);
-      lbl.style.top = toPercent(Math.max(30, by));
-      lbl.style.setProperty('--wb-color', color);
-      lbl.textContent = cmd.title ?? cmd.text ?? '';
-      whiteboardLayer.appendChild(lbl);
-      createdEls.push(lbl);
-    }
-  } else if (cmd.action === 'note' || cmd.action === 'diagram') {
-    const cx = Math.max(180, Math.min(820, cmd.x ?? 500));
-    const cy = Math.max(180, Math.min(820, cmd.y ?? 420));
-    const card = document.createElement('div');
-    card.className = 'wb-card';
-    card.style.left = toPercent(cx);
-    card.style.top = toPercent(cy);
-
-    if (cmd.title) {
-      const header = document.createElement('div');
-      header.className = 'wb-card-header';
-      const dot = document.createElement('span');
-      dot.className = 'wb-card-dot';
-      const titleText = document.createElement('span');
-      titleText.textContent = cmd.title;
-      header.append(dot, titleText);
-      card.appendChild(header);
-    }
-
-    if (cmd.action === 'diagram' && Array.isArray(cmd.nodes) && cmd.nodes.length > 0) {
-      const flow = document.createElement('div');
-      flow.className = 'wb-diagram-flow';
-      cmd.nodes.forEach((nodeLabel, idx) => {
-        const nodeEl = document.createElement('div');
-        nodeEl.className = 'wb-node';
-        nodeEl.textContent = nodeLabel;
-        flow.appendChild(nodeEl);
-        if (idx < cmd.nodes!.length - 1) {
-          const arr = document.createElement('span');
-          arr.className = 'wb-flow-arrow';
-          arr.textContent = '→';
-          flow.appendChild(arr);
-        }
-      });
-      card.appendChild(flow);
-    }
-
-    if (cmd.text) {
-      const body = document.createElement('div');
-      body.className = 'wb-card-body';
-      body.textContent = cmd.text;
-      card.appendChild(body);
-    }
-
-    whiteboardLayer.appendChild(card);
-    createdEls.push(card);
-  }
-
-  const ttl = cmd.ttlMs ?? 12000;
-  if (ttl > 0 && createdEls.length > 0) {
-    window.setTimeout(() => {
-      for (const el of createdEls) el.remove();
-      checkEmptyAndHide();
-    }, ttl);
-  }
+  renderOnBoard(cmd);
+  askToClose(false);
+  toolbar.classList.toggle('hidden', isBoardEmpty());
+  checkEmptyAndHide();
 }
 
-function clearAll(): void {
-  whiteboardSvg.innerHTML = '';
-  whiteboardLayer.innerHTML = '';
-  highlightsLayer.innerHTML = '';
-  annotationsLayer.innerHTML = '';
-  ripplesLayer.innerHTML = '';
-  aiCursorEl.classList.add('hidden');
-  captionContainer.innerHTML = '';
+function renderQuestion(text: string | null): void {
+  questionText.textContent = text ?? '';
+  questionEl.classList.toggle('hidden', text === null);
+  // The caption below would repeat it.
+  if (text !== null) captionContainer.innerHTML = '';
+  checkEmptyAndHide();
+}
+
+function closeCard(): void {
   cardContainer.innerHTML = '';
+  highlightsLayer.querySelectorAll('[data-id^="approval-"]').forEach((el) => el.remove());
+  checkEmptyAndHide();
 }
+
+keepButton.addEventListener('click', () => askToClose(false));
+closeButton.addEventListener('click', () => {
+  renderWhiteboard({ id: 'clear', action: 'clear' });
+  window.astraOverlay.drawingClosed();
+});
+document.getElementById('question-close')?.addEventListener('click', () => {
+  renderQuestion(null);
+  window.astraOverlay.questionClosed();
+});
+
+// Only these small bars take clicks; everything else reaches the app below. The page gets
+// no pointer events while clicks pass through, so the main process compares the positions.
+const reportBars = () => {
+  const bars = [toolbar, questionEl].filter((bar) => !bar.classList.contains('hidden'));
+  window.astraOverlay.setBars(
+    bars.map((bar) => {
+      const { x, y, width, height } = bar.getBoundingClientRect();
+      return { x, y, width, height };
+    })
+  );
+};
+const barsChanged = new ResizeObserver(reportBars);
+barsChanged.observe(toolbar);
+barsChanged.observe(questionEl);
+window.addEventListener('resize', reportBars);
 
 window.astraOverlay.onHighlightBox(renderHighlightBox);
 window.astraOverlay.onClickRipple(renderClickRipple);
@@ -494,4 +385,6 @@ window.astraOverlay.onWhiteboard(renderWhiteboard);
 window.astraOverlay.onCaption(renderCaption);
 window.astraOverlay.onShowApproval(renderApprovalCard);
 window.astraOverlay.onShowClarification(renderClarificationCard);
-window.astraOverlay.onClear(clearAll);
+window.astraOverlay.onCloseCard(closeCard);
+window.astraOverlay.onQuestion(renderQuestion);
+window.astraOverlay.onAskClose(askToClose);

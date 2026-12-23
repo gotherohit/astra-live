@@ -6,6 +6,7 @@ export interface TrayCallbacks {
   onTogglePause: () => void;
   onToggleScreenStream: () => void;
   onToggleVoiceReplies: () => void;
+  onToggleVisibleInRecordings: () => void;
   onOpenHistory: () => void;
   onRunSmokeTest: () => void;
   onResetOrb: () => void;
@@ -85,7 +86,7 @@ export class TrayManager {
       },
       { type: 'separator' },
       {
-        label: status.state === 'listening' ? 'Stop Listening (Ctrl+Shift+Space)' : 'Start Listening (Ctrl+Shift+Space)',
+        label: `${status.state === 'listening' ? 'Stop' : 'Start'} Listening${status.shortcut ? ` (${status.shortcut})` : ''}`,
         click: () => this.callbacks.onToggleListen()
       },
       {
@@ -104,6 +105,12 @@ export class TrayManager {
         type: 'checkbox',
         checked: status.settings.voiceRepliesEnabled,
         click: () => this.callbacks.onToggleVoiceReplies()
+      },
+      {
+        label: 'Show Astra Live in Recordings',
+        type: 'checkbox',
+        checked: status.settings.visibleInRecordings,
+        click: () => this.callbacks.onToggleVisibleInRecordings()
       },
       { type: 'separator' },
       {

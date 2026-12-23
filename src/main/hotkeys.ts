@@ -1,24 +1,20 @@
 import { globalShortcut } from 'electron';
 
-export const TOGGLE_LISTEN_ACCELERATOR = 'CommandOrControl+Shift+Space';
+/** The first one that no other program has taken is used. */
+const LISTEN_SHORTCUTS = ['Ctrl+Shift+Space', 'Alt+Shift+Space', 'Ctrl+Shift+F9'];
+export const PREFERRED_SHORTCUT = LISTEN_SHORTCUTS[0];
 
 export class HotkeyManager {
-  private registered = false;
+  /** What the user can press; null when every choice is taken. */
+  shortcut: string | null = null;
 
-  register(onToggleListen: () => void): boolean {
-    if (this.registered) return true;
-    const ok = globalShortcut.register(TOGGLE_LISTEN_ACCELERATOR, () => {
-      onToggleListen();
-    });
-    this.registered = ok;
-    if (!ok) {
-      console.warn(`[HotkeyManager] Failed to register ${TOGGLE_LISTEN_ACCELERATOR}`);
-    }
-    return ok;
+  register(onToggleListen: () => void): string | null {
+    this.shortcut ??= LISTEN_SHORTCUTS.find((keys) => globalShortcut.register(keys, onToggleListen)) ?? null;
+    return this.shortcut;
   }
 
   unregisterAll(): void {
     globalShortcut.unregisterAll();
-    this.registered = false;
+    this.shortcut = null;
   }
 }

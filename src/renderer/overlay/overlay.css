@@ -30,117 +30,240 @@ body {
   z-index: 5;
 }
 
-.wb-arrow-path {
+/* Hand-drawn explanations */
+.sk-line {
   fill: none;
-  stroke-width: 3;
   stroke-linecap: round;
-  filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.75));
-  stroke-dasharray: 1200;
-  stroke-dashoffset: 1200;
-  animation: draw-stroke 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  /* A round cap shows as a dot before its line has started. */
+  opacity: 0;
+  animation: sk-draw 0.4s cubic-bezier(0.4, 0.1, 0.4, 1) forwards;
 }
 
-.wb-shape {
-  fill: rgba(56, 189, 248, 0.08);
-  stroke-width: 2.5;
-  filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.55));
-  animation: hl-enter 0.22s ease-out;
+.sk-text,
+.sk-fill,
+.sk-label-back {
+  opacity: 0;
+  animation: sk-appear 0.28s ease-out forwards;
 }
 
-.wb-label-pill {
+.sk-label-back {
+  fill: #fffef9;
+}
+
+.sk-paper {
   position: absolute;
-  transform: translate(-50%, -120%);
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(11, 15, 26, 0.94);
-  border: 1px solid var(--wb-color, #38bdf8);
-  color: #f8fafc;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
-  animation: hl-enter 0.18s ease-out;
-}
-
-/* Skydive-style Floating Whiteboard Note & Diagram Card */
-.wb-card {
-  position: absolute;
+  left: 50%;
+  top: calc(50% + 12px);
   transform: translate(-50%, -50%);
-  min-width: 240px;
-  max-width: min(460px, 72vw);
-  padding: 14px 16px;
-  border-radius: 18px;
-  background: rgba(13, 16, 26, 0.95);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow:
-    0 20px 54px rgba(0, 0, 0, 0.6),
-    -4px 0 22px rgba(242, 101, 34, 0.18),
-    4px 0 22px rgba(56, 189, 248, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  animation: hl-enter 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  transition: opacity 0.28s ease;
+  padding: 18px 36px 22px;
+  border-radius: 14px;
+  color: #1e1e1e;
+  background-color: #fffef9;
+  background-image: radial-gradient(#dcd8ca 1px, transparent 1.2px);
+  background-size: 22px 22px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(0, 0, 0, 0.12);
+  font-family: 'Segoe Print', 'Ink Free', 'Nirmala UI', cursive;
+  animation: sk-paper-in 0.22s ease-out;
 }
 
-.wb-card-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13.5px;
-  font-weight: 650;
-  color: #f8fafc;
-}
-
-.wb-card-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #f26522, #38bdf8);
-  flex-shrink: 0;
-}
-
-.wb-card-body {
-  font-size: 12.5px;
+.sk-title {
+  text-align: center;
+  font-size: 23px;
+  font-weight: 700;
   line-height: 1.5;
-  color: #cbd5e1;
-  white-space: pre-wrap;
+  margin-bottom: 6px;
 }
 
-.wb-diagram-flow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
+.sk-sheet {
+  display: block;
+  margin: 0 auto;
+  overflow: visible;
 }
 
-.wb-node {
-  padding: 7px 12px;
-  border-radius: 12px;
-  background: rgba(30, 41, 59, 0.85);
-  border: 1px solid rgba(56, 189, 248, 0.45);
-  color: #f8fafc;
-  font-size: 12px;
-  font-weight: 600;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+.sk-steps {
+  width: fit-content;
+  max-width: 860px;
+  margin: 12px auto 0;
+  padding-left: 28px;
+  font-size: 15px;
+  line-height: 30px;
 }
 
-.wb-node:first-child {
-  border-color: rgba(242, 101, 34, 0.65);
-  background: rgba(242, 101, 34, 0.14);
+.sk-steps li {
+  opacity: 0;
+  animation: sk-appear 0.35s ease-out forwards;
 }
 
-.wb-flow-arrow {
-  color: #38bdf8;
-  font-size: 14px;
+.sk-steps li::marker {
+  color: #e8590c;
   font-weight: 700;
 }
 
-@keyframes draw-stroke {
+.sk-note {
+  position: absolute;
+  max-width: 270px;
+  padding: 7px 14px 9px;
+  border-radius: 10px;
+  background: #fffef9;
+  border: 2px solid var(--sk-color);
+  color: #1e1e1e;
+  font: 400 15px/1.5 'Segoe Print', 'Ink Free', 'Nirmala UI', cursive;
+  white-space: pre-wrap;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  animation: sk-appear 0.25s ease-out forwards;
+}
+
+.sk-note strong {
+  display: block;
+}
+
+.sk-note[data-step]::before {
+  content: attr(data-step);
+  position: absolute;
+  left: -13px;
+  top: -13px;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  background: var(--sk-color);
+  color: #fff;
+  font: 700 13px/25px 'Segoe UI', sans-serif;
+  text-align: center;
+}
+
+@keyframes sk-draw {
+  1% {
+    opacity: 1;
+  }
   to {
+    opacity: 1;
     stroke-dashoffset: 0;
+  }
+}
+
+@keyframes sk-appear {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sk-paper-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Small bars that take clicks */
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(11, 17, 32, 0.97);
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  font-size: 13px;
+  pointer-events: auto;
+  user-select: none;
+}
+
+.board-toolbar {
+  position: fixed;
+  left: 50%;
+  bottom: 62px;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 7px 8px 7px 16px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.board-toolbar.asking {
+  border-color: #f59e0b;
+  animation: ask-pulse 1.4s ease-in-out 3;
+}
+
+.bar-btn {
+  padding: 6px 13px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+  background: rgba(51, 65, 85, 0.9);
+  color: #f1f5f9;
+  font: 600 12.5px 'Segoe UI', sans-serif;
+  cursor: pointer;
+}
+
+.bar-btn:hover {
+  background: #475569;
+}
+
+.bar-btn.primary {
+  background: #e8590c;
+  border-color: transparent;
+  color: #fff;
+}
+
+.bar-btn.primary:hover {
+  background: #f76707;
+}
+
+.top-stack {
+  position: fixed;
+  left: 50%;
+  top: 96px;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: min(560px, 80vw);
+}
+
+.question {
+  padding: 12px 12px 12px 14px;
+  border-radius: 16px;
+  border: 1.5px solid #f59e0b;
+  animation: ask-pulse 1.4s ease-in-out 3;
+}
+
+.question-mark {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #f59e0b;
+  color: #1c1204;
+  font-weight: 800;
+  font-size: 16px;
+  line-height: 28px;
+  text-align: center;
+}
+
+.question-text {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.question-hint {
+  margin-top: 2px;
+  font-size: 12px;
+  color: #fcd34d;
+}
+
+@keyframes ask-pulse {
+  50% {
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 0 7px rgba(245, 158, 11, 0.28);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar {
+    animation: none !important;
   }
 }
 
@@ -271,10 +394,6 @@ body {
 
 /* Top-center concise overlay caption (directly below the floating capsule) */
 .caption-container {
-  position: fixed;
-  left: 50%;
-  top: 96px;
-  transform: translateX(-50%);
   pointer-events: none;
   display: flex;
   flex-direction: column;
@@ -324,6 +443,7 @@ body {
 /* Interactive Approval & Clarification Cards (directly below the floating capsule) */
 .card-container {
   position: fixed;
+  z-index: 40;
   top: 96px;
   left: 50%;
   transform: translateX(-50%);
@@ -391,6 +511,7 @@ body {
 }
 
 .card-btn {
+  white-space: nowrap;
   padding: 7px 14px;
   border-radius: 10px;
   border: 1px solid rgba(148, 163, 184, 0.28);

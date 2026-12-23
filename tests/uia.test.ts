@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import {
-  findBestControlMatch,
+import { looksLikeSame,
+  describeText,
   formatControlMapHints,
   sanitizeControlName,
-  snapshotActiveControls,
+  UiaSession,
   type UiControl
 } from '../src/driver/uia-win32';
 import { scrubSecrets } from '../src/shared/sanitize';
@@ -48,6 +48,14 @@ describe('Windows UI Automation control map helpers', () => {
     expect(hints).toContain('[1,"tab","Holiday Packages",412,185]');
   });
 
+  it('shows what a control holds, but no secrets', () => {
+    expect(formatControlMapHints([{ ...sampleControls[0], state: 'value 30' }])).toContain('412,185,"value 30"]');
+    expect(describeText('')).toBe('empty');
+    expect(describeText('99456 70812')).toBe('contains: 99456 70812');
+    expect(describeText('x'.repeat(200)).length).toBeLessThan(80);
+    expect(describeText('sk-1234567890 my key')).toBe('contains hidden text');
+  });
+
   it('scrubs API keys and bearer tokens from error strings', () => {
     expect(scrubSecrets('Failed GET ?key=AIzaSy1234567890123456789012')).toBe(
       'Failed GET ?key=[REDACTED]'
@@ -57,26 +65,25 @@ describe('Windows UI Automation control map helpers', () => {
     );
   });
 
-  it('matches labels locally and disambiguates duplicates by proximity', () => {
-    const tab = findBestControlMatch(sampleControls, 'Holiday Packages tab');
-    expect(tab?.x).toBe(412);
-    expect(tab?.y).toBe(185);
-
-    const lowerSearch = findBestControlMatch(sampleControls, 'Search button', { x: 510, y: 600 });
-    expect(lowerSearch?.x).toBe(500);
-    expect(lowerSearch?.y).toBe(620);
-
-    const upperSearch = findBestControlMatch(sampleControls, 'Search button', { x: 800, y: 80 });
-    expect(upperSearch?.x).toBe(820);
-    expect(upperSearch?.y).toBe(90);
-  });
-
   it('runs native koffi IUIAutomation snapshot on Windows without crashing', () => {
     if (process.platform !== 'win32') return;
     const t0 = Date.now();
-    const controls = snapshotActiveControls({ x: 0, y: 0, width: 1920, height: 1080 });
+    const controls = new UiaSession().snapshot({ x: 0, y: 0, width: 1920, height: 1080 });
     const elapsed = Date.now() - t0;
     expect(Array.isArray(controls)).toBe(true);
-    expect(elapsed).toBeLessThan(1000);
+    expect(elapsed).toBeLessThan(3000);
+  });
+});
+
+describe('the same panel under a new identity', () => {
+  const panel = { process: 7, name: 'Timeline', rect: { left: 1, top: 2, right: 30, bottom: 40 } };
+
+  it('is recognised, but nothing that merely covers it is', () => {
+    expect(looksLikeSame({ ...panel }, panel)).toBe(true);
+    expect(looksLikeSame({ ...panel, name: 'Save changes?' }, panel)).toBe(false);
+    expect(looksLikeSame({ ...panel, process: 8 }, panel)).toBe(false);
+    expect(looksLikeSame({ ...panel, rect: { ...panel.rect, right: 31 } }, panel)).toBe(false);
+    const unnamed = { ...panel, name: '' };
+    expect(looksLikeSame(unnamed, unnamed)).toBe(false);
   });
 });

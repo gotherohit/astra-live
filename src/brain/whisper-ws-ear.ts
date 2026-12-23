@@ -8,6 +8,9 @@ export interface WhisperWsEarOptions {
   onTranscript: (text: string) => void;
   onDisconnected: (reason: string) => void;
   onError: (err: Error) => void;
+  onSpeechStart?: () => void;
+  onUnheard?: () => void;
+  onDeadMic?: () => void;
 }
 
 /**
@@ -151,6 +154,9 @@ export class WhisperWsEarSession {
         this.opts.onError(new Error(msg.message));
         return;
       }
+      if (type === 'speech_start') return this.opts.onSpeechStart?.();
+      if (type === 'unheard') return this.opts.onUnheard?.();
+      if (type === 'dead_mic') return this.opts.onDeadMic?.();
       const isFinal =
         msg.is_final === true ||
         msg.final === true ||

@@ -63,7 +63,7 @@
             id="capsule-input"
             class="capsule-input"
             type="text"
-            placeholder="Ask Astra anything..."
+            placeholder="Ask Astra Live anything..."
             autocomplete="off"
           />
         </form>
@@ -189,6 +189,19 @@
               <option value="openai">OpenAI Realtime</option>
             </select>
 
+            <!-- Which live model listens (shown for Gemini Live / OpenAI Realtime) -->
+            <div id="live-model-box" class="sub-box hidden">
+              <div class="endpoint-row">
+                <span class="live-model-label">Live model</span>
+                <select id="live-model-select" class="glass-select compact-select" aria-label="Live model"></select>
+              </div>
+              <div id="live-model-type" class="endpoint-row hidden">
+                <input id="live-model-input" class="glass-input" type="text" spellcheck="false" placeholder="Live model name" aria-label="Live model name" />
+                <button id="btn-live-model-use" class="mini-pill accent" type="button">Test &amp; use</button>
+              </div>
+              <div id="live-model-hint" class="ask-hint" role="status"></div>
+            </div>
+
             <!-- Inline Local Whisper Server Manager (shown for whisper-local / whisper-ws) -->
             <div id="whisper-box" class="sub-box hidden">
               <div class="whisper-status-row">
@@ -271,7 +284,7 @@
               <option value="gemini-vision">Gemini Vision (Latest)</option>
               <option value="custom-api">Custom OpenAI-Compatible (Ollama / LM Studio)</option>
               <option value="antigravity">Antigravity Subscription (agy)</option>
-              <option value="direct">Direct Live (No Separate Brain)</option>
+              <option value="direct">Live audio + video (fastest)</option>
             </select>
 
             <!-- Model / Base URL config for API Brains -->
@@ -322,11 +335,28 @@
 
           <!-- Card 3: Preferences & Diagnostics -->
           <div class="glass-card compact-card">
+            <div class="ask-row">
+              <label for="ask-select" class="ask-title">Ask before acting</label>
+              <select id="ask-select" class="glass-select compact-select">
+                <option value="careful">Careful</option>
+                <option value="balanced">Balanced</option>
+                <option value="handsfree">Hands-free</option>
+              </select>
+            </div>
+            <div id="ask-hint" class="ask-hint"></div>
+          </div>
+
+          <div class="glass-card compact-card">
             <div class="toggles-inline">
               <label class="mini-toggle" title="Silent by default — opt-in spoken replies">
                 <input type="checkbox" id="toggle-voice" />
                 <span class="mini-switch"></span>
                 <span>Voice replies</span>
+              </label>
+              <label class="mini-toggle" title="ChatGPT brain: a quick model starts, and the model you chose takes over if it gets stuck">
+                <input type="checkbox" id="toggle-fast" />
+                <span class="mini-switch"></span>
+                <span>Fast model first</span>
               </label>
               <label class="mini-toggle" title="1 fps diffed screen stream">
                 <input type="checkbox" id="toggle-screen" />

@@ -1,5 +1,6 @@
 import { BrowserWindow, screen } from 'electron';
 import * as fs from 'node:fs';
+import { focusWindow, getWorkingWindow } from '../driver/windows-win32';
 import * as path from 'node:path';
 
 function getAppIconPath(): string | undefined {
@@ -25,6 +26,7 @@ export type CapsuleLayoutMode = 'idle' | 'listening' | 'acting' | 'expanded';
 export class WindowManager {
   private orbWindow: BrowserWindow | null = null;
   private overlayWindow: BrowserWindow | null = null;
+  private overlayHot = false;
   private historyWindow: BrowserWindow | null = null;
   private welcomeWindow: BrowserWindow | null = null;
   private orbExpanded = false;
@@ -139,6 +141,24 @@ export class WindowManager {
     this.orbWindow = win;
   }
 
+  async withCapsuleClickThrough<T>(run: () => Promise<T>): Promise<T> {
+    this.orbWindow?.setIgnoreMouseEvents(true);
+    try {
+      return await run();
+    } finally {
+      this.orbWindow?.setIgnoreMouseEvents(false);
+    }
+  }
+
+  /**
+   * Keeps Astra Live's own windows out of screen captures, so they neither hide
+   * the page from the model nor count as a change. Off for recording demos.
+   */
+  setVisibleInRecordings(visible: boolean): void {
+    this.orbWindow?.setContentProtection(!visible);
+    this.overlayWindow?.setContentProtection(!visible);
+  }
+
   private getTargetSize(mode: CapsuleLayoutMode): { width: number; height: number } {
     if (mode === 'expanded') {
       return { width: CAPSULE_EXPANDED_WIDTH, height: CAPSULE_EXPANDED_HEIGHT };
@@ -223,13 +243,40 @@ export class WindowManager {
     }
   }
 
+  isPointerOverOverlay(areas: Array<{ x: number; y: number; width: number; height: number }>): boolean {
+    if (!this.overlayWindow || this.overlayWindow.isDestroyed() || areas.length === 0) return false;
+    const pointer = screen.getCursorScreenPoint();
+    const bounds = this.overlayWindow.getBounds();
+    const [x, y] = [pointer.x - bounds.x, pointer.y - bounds.y];
+    return areas.some((a) => x >= a.x && x <= a.x + a.width && y >= a.y && y <= a.y + a.height);
+  }
+
+  /** The pointer is over a button: a click is for the overlay. It takes no keyboard focus. */
+  setOverlayHot(hot: boolean): void {
+    if (hot === this.overlayHot || !this.overlayWindow || this.overlayWindow.isDestroyed()) return;
+    this.overlayHot = hot;
+    this.overlayWindow.setIgnoreMouseEvents(!hot);
+  }
+
   hideOverlay(): void {
     if (!this.overlayWindow || this.overlayWindow.isDestroyed()) return;
     if (this.overlayWindow.isVisible()) {
+      this.overlayHot = false;
       this.overlayWindow.setIgnoreMouseEvents(true);
-      this.overlayWindow.setFocusable(false);
+      this.makeOverlayUnfocusable();
       this.overlayWindow.hide();
     }
+  }
+
+  /**
+   * On Windows, setFocusable(false) also gives focus away, even when the overlay
+   * does not have it: the user's app would lose the keyboard to the taskbar.
+   */
+  private makeOverlayUnfocusable(): void {
+    if (!this.overlayWindow?.isFocusable()) return;
+    const working = getWorkingWindow();
+    this.overlayWindow.setFocusable(false);
+    if (working) focusWindow(working.hwnd); // a card just closed: back to the user's app
   }
 
   setOverlayInteractive(interactive: boolean): void {
@@ -241,8 +288,9 @@ export class WindowManager {
         this.overlayWindow.show();
       }
     } else {
+      this.overlayHot = false;
       this.overlayWindow.setIgnoreMouseEvents(true);
-      this.overlayWindow.setFocusable(false);
+      this.makeOverlayUnfocusable();
     }
   }
 

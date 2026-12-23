@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeBitmapDiff, isFrameChanged } from '../src/capture/diff';
+import { changedArea, computeBitmapDiff, isFrameChanged } from '../src/capture/diff';
 
 describe('screen frame bitmap diffing', () => {
   it('returns 0 for identical frames', () => {
@@ -34,5 +34,36 @@ describe('screen frame bitmap diffing', () => {
 
   it('returns 1 when frame dimensions/lengths differ', () => {
     expect(computeBitmapDiff(new Uint8Array(16), new Uint8Array(32))).toBe(1);
+  });
+});
+
+describe('close-up of a change', () => {
+  const W = 640;
+  const H = 360;
+  const picture = (...boxes: Array<[number, number, number, number]>) => {
+    const p = new Uint8Array(W * H * 4);
+    for (const [x, y, w, h] of boxes) {
+      for (let r = y; r < y + h; r++) p.fill(255, (r * W + x) * 4, (r * W + x + w) * 4);
+    }
+    return p;
+  };
+
+  it('shows the change at the pointer, not one elsewhere', () => {
+    const area = changedArea(picture(), picture([310, 270, 60, 20], [20, 20, 200, 100]), W, { x: 520, y: 780 })!;
+    expect(area.width).toBeLessThanOrEqual(320);
+    expect(area.x).toBeLessThan(485);
+    expect(area.x + area.width).toBeGreaterThan(578);
+    expect(area.y).toBeLessThan(750);
+    expect(area.y + area.height).toBeGreaterThan(805);
+  });
+
+  it('stays quiet when nothing, or nearly everything, changed', () => {
+    expect(changedArea(picture(), picture(), W, null)).toBeNull();
+    expect(changedArea(picture(), picture([0, 0, W, H]), W, null)).toBeNull();
+  });
+
+  it('never leaves the screen', () => {
+    const area = changedArea(picture(), picture([0, 0, 20, 10]), W, null)!;
+    expect(area).toMatchObject({ x: 0, y: 0 });
   });
 });

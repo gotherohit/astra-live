@@ -9,8 +9,7 @@ import {
   cleanWhisperTranscript,
   computePcm16Rms,
   encodePcm16ToWav,
-  isWhisperHallucination,
-  UtteranceBuffer
+  isWhisperHallucination
 } from '../src/stt';
 import {
   checkSystemForWhisper,
@@ -66,36 +65,6 @@ describe('Whisper silence-hallucination filter', () => {
   });
 });
 
-describe('UtteranceBuffer VAD segmentation', () => {
-  it('skips pure silence and flushes complete speech utterances after trailing silence', () => {
-    const vad = new UtteranceBuffer({
-      sampleRate: 16000,
-      speechRmsThreshold: 0.02,
-      minSpeechMs: 200,
-      silenceFlushMs: 300
-    });
-
-    const silent100ms = new Uint8Array(1600 * 2); // 100ms at 16kHz
-    const speech100ms = makeTonePcm16(1600, 9000);
-
-    // Pure silence never triggers
-    expect(vad.push(silent100ms)).toBeNull();
-    expect(vad.push(silent100ms)).toBeNull();
-
-    // 300ms of speech accumulates
-    expect(vad.push(speech100ms)).toBeNull();
-    expect(vad.push(speech100ms)).toBeNull();
-    expect(vad.push(speech100ms)).toBeNull();
-
-    // 300ms of trailing silence flushes the utterance
-    expect(vad.push(silent100ms)).toBeNull();
-    expect(vad.push(silent100ms)).toBeNull();
-    const flushed = vad.push(silent100ms);
-    expect(flushed).not.toBeNull();
-    expect(flushed!.byteLength).toBe(6 * 3200);
-  });
-});
-
 describe('SttEarSession', () => {
   it('transcribes spoken PCM16 chunks via local whisper-server without Gemini', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
@@ -116,6 +85,9 @@ describe('SttEarSession', () => {
 
       ear.start();
       expect(ear.isActive()).toBe(true);
+      // Starting sends one second of silence, so the model is loaded before the first words.
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      fetchMock.mockClear();
 
       const speech200ms = Buffer.from(makeTonePcm16(3200, 9000)).toString('base64');
       const silence200ms = Buffer.from(new Uint8Array(3200 * 2)).toString('base64');
@@ -223,12 +195,7 @@ describe('Built-in LocalWhisperWsBridge + WhisperWsEarSession', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const bridge = new LocalWhisperWsBridge({
-      speechRmsThreshold: 0.015,
-      minSpeechMs: 200,
-      silenceFlushMs: 300,
-      partialIntervalMs: 5000
-    });
+    const bridge = new LocalWhisperWsBridge();
 
     try {
       const port = await bridge.ensureStarted('ws://127.0.0.1:0/ws', 'http://127.0.0.1:8178/inference');
@@ -252,8 +219,7 @@ describe('Built-in LocalWhisperWsBridge + WhisperWsEarSession', () => {
 
       ear.pushAudioBase64(speech200ms);
       ear.pushAudioBase64(speech200ms);
-      ear.pushAudioBase64(silence200ms);
-      ear.pushAudioBase64(silence200ms);
+      for (let i = 0; i < 4; i++) ear.pushAudioBase64(silence200ms);
 
       await new Promise((r) => setTimeout(r, 80));
       expect(finals).toEqual(['Open MakeMyTrip and search Coorg']);

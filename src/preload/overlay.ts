@@ -14,7 +14,8 @@ import type {
 } from '../shared/types';
 
 export interface AstraOverlayAPI {
-  setInteractive: (interactive: boolean) => void;
+  /** Where the overlay has buttons. */
+  setBars: (bars: Array<{ x: number; y: number; width: number; height: number }>) => void;
   notifyEmpty: () => void;
   replyApproval: (response: ApprovalResponse) => void;
   replyClarification: (response: ClarificationResponse) => void;
@@ -26,7 +27,12 @@ export interface AstraOverlayAPI {
   onCaption: (cb: (caption: OverlayCaption) => void) => () => void;
   onShowApproval: (cb: (req: ApprovalRequest) => void) => () => void;
   onShowClarification: (cb: (prompt: ClarificationPrompt) => void) => () => void;
-  onClear: (cb: () => void) => () => void;
+  onCloseCard: (cb: () => void) => () => void;
+  /** Null takes the question away. */
+  onQuestion: (cb: (text: string | null) => void) => () => void;
+  onAskClose: (cb: (ask: boolean) => void) => () => void;
+  drawingClosed: () => void;
+  questionClosed: () => void;
 }
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
@@ -36,7 +42,7 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 }
 
 const api: AstraOverlayAPI = {
-  setInteractive: (interactive) => ipcRenderer.send(IPC.OVERLAY_SET_INTERACTIVE, interactive),
+  setBars: (bars) => ipcRenderer.send(IPC.OVERLAY_BARS, bars),
   notifyEmpty: () => ipcRenderer.send(IPC.OVERLAY_EMPTY),
   replyApproval: (response) => ipcRenderer.send(IPC.OVERLAY_APPROVAL_REPLY, response),
   replyClarification: (response) => ipcRenderer.send(IPC.OVERLAY_CLARIFICATION_REPLY, response),
@@ -48,11 +54,11 @@ const api: AstraOverlayAPI = {
   onCaption: (cb) => subscribe<OverlayCaption>(IPC.OVERLAY_CAPTION, cb),
   onShowApproval: (cb) => subscribe<ApprovalRequest>(IPC.OVERLAY_SHOW_APPROVAL, cb),
   onShowClarification: (cb) => subscribe<ClarificationPrompt>(IPC.OVERLAY_SHOW_CLARIFICATION, cb),
-  onClear: (cb) => {
-    const listener = () => cb();
-    ipcRenderer.on(IPC.OVERLAY_CLEAR, listener);
-    return () => ipcRenderer.removeListener(IPC.OVERLAY_CLEAR, listener);
-  }
+  onCloseCard: (cb) => subscribe<void>(IPC.OVERLAY_CLOSE_CARD, cb),
+  onQuestion: (cb) => subscribe<string | null>(IPC.OVERLAY_QUESTION, cb),
+  onAskClose: (cb) => subscribe<boolean>(IPC.OVERLAY_ASK_CLOSE, cb),
+  drawingClosed: () => ipcRenderer.send(IPC.OVERLAY_DRAWING_CLOSED),
+  questionClosed: () => ipcRenderer.send(IPC.OVERLAY_QUESTION_CLOSED)
 };
 
 contextBridge.exposeInMainWorld('astraOverlay', api);

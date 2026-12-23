@@ -1,13 +1,18 @@
+import { isModelGone, modelList } from '../config/model-list';
 import WebSocket from 'ws';
 import type { ScreenFrame } from '../shared/types';
 import { buildSystemPrompt, buildVoiceEarPrompt } from './prompt';
-import { DESKTOP_TOOLS, EAR_TOOLS, toOpenAIRealtimeTools } from './tools';
+import { EAR_TOOLS, LIVE_TOOLS, toOpenAIRealtimeTools } from './tools';
 import type {
   RealtimeClient,
   RealtimeClientCallbacks,
   ToolCallRequest,
   ToolExecutionResult
 } from './types';
+
+/** Older pictures only cost time and money. */
+const KEEP_FRAMES = 3;
+const CLEANUP = 'cleanup_';
 
 export interface OpenAIRealtimeOptions {
   apiKey: string;
@@ -25,30 +30,38 @@ export interface ParsedOpenAIEvent {
   audioDelta?: string;
   textDelta?: string;
   errorMessage?: string;
+  responseStarted?: boolean;
+  inputTranscript?: string;
 }
 
 export function buildOpenAISessionUpdateMessage(
   voiceRepliesEnabled: boolean,
-  earMode = false
+  earMode = false,
+  transcriber = modelList.names('openai-realtime-transcribe')[0]
 ): Record<string, unknown> {
   return {
     type: 'session.update',
     session: {
-      modalities: voiceRepliesEnabled ? ['audio', 'text'] : ['text'],
+      type: 'realtime',
+      output_modalities: [voiceRepliesEnabled ? 'audio' : 'text'],
       instructions: earMode
         ? buildVoiceEarPrompt(voiceRepliesEnabled)
         : buildSystemPrompt(voiceRepliesEnabled),
-      voice: 'alloy',
-      input_audio_format: 'pcm16',
-      output_audio_format: 'pcm16',
-      turn_detection: {
-        type: 'server_vad',
-        threshold: 0.55,
-        prefix_padding_ms: 250,
-        silence_duration_ms: 450,
-        interrupt_response: true
+      audio: {
+        input: {
+          format: { type: 'audio/pcm', rate: 24000 },
+          ...(transcriber ? { transcription: { model: transcriber } } : {}),
+          // Decides by what was said, not only by silence, whether the user is done.
+          turn_detection: {
+            type: 'semantic_vad',
+            eagerness: 'high',
+            create_response: true,
+            interrupt_response: true
+          }
+        },
+        output: { format: { type: 'audio/pcm', rate: 24000 }, voice: 'marin' }
       },
-      tools: toOpenAIRealtimeTools(earMode ? EAR_TOOLS : DESKTOP_TOOLS),
+      tools: toOpenAIRealtimeTools(earMode ? EAR_TOOLS : LIVE_TOOLS),
       tool_choice: 'auto'
     }
   };
@@ -61,10 +74,11 @@ export function buildOpenAIAudioAppendMessage(pcm16Base64: string): Record<strin
   };
 }
 
-export function buildOpenAIImageFrameMessage(frame: ScreenFrame): Record<string, unknown> {
+export function buildOpenAIImageFrameMessage(frame: ScreenFrame, id?: string): Record<string, unknown> {
   return {
     type: 'conversation.item.create',
     item: {
+      ...(id ? { id } : {}),
       type: 'message',
       role: 'user',
       content: [
@@ -77,11 +91,9 @@ export function buildOpenAIImageFrameMessage(frame: ScreenFrame): Record<string,
   };
 }
 
-export function buildOpenAIToolResultMessages(
-  result: ToolExecutionResult
-): Array<Record<string, unknown>> {
-  const messages: Array<Record<string, unknown>> = [
-    {
+/** The caller adds the new picture and asks for the next response. */
+export function buildOpenAIToolResultMessage(result: ToolExecutionResult): Record<string, unknown> {
+  return {
       type: 'conversation.item.create',
       item: {
         type: 'function_call_output',
@@ -97,15 +109,7 @@ export function buildOpenAIToolResultMessages(
           diffScore: result.diffScore ?? null
         })
       }
-    }
-  ];
-
-  if (result.postFrame) {
-    messages.push(buildOpenAIImageFrameMessage(result.postFrame));
-  }
-
-  messages.push({ type: 'response.create' });
-  return messages;
+  };
 }
 
 export function parseOpenAIServerMessage(raw: unknown): ParsedOpenAIEvent {
@@ -114,14 +118,22 @@ export function parseOpenAIServerMessage(raw: unknown): ParsedOpenAIEvent {
   const msg = raw as Record<string, unknown>;
   const type = String(msg.type ?? '');
 
-  if (type === 'session.created' || type === 'session.updated') {
+  // Not at 'session.created': the server has not accepted our settings by then.
+  if (type === 'session.updated') {
     event.sessionReady = true;
   } else if (type === 'input_audio_buffer.speech_started') {
     event.interrupted = true;
-  } else if (type === 'response.audio.delta' && typeof msg.delta === 'string') {
+  } else if (type === 'response.created') {
+    event.responseStarted = true;
+  } else if (
+    type === 'conversation.item.input_audio_transcription.delta' &&
+    typeof msg.delta === 'string'
+  ) {
+    event.inputTranscript = msg.delta;
+  } else if (type === 'response.output_audio.delta' && typeof msg.delta === 'string') {
     event.audioDelta = msg.delta;
   } else if (
-    (type === 'response.text.delta' || type === 'response.audio_transcript.delta') &&
+    (type === 'response.output_text.delta' || type === 'response.output_audio_transcript.delta') &&
     typeof msg.delta === 'string'
   ) {
     event.textDelta = msg.delta;
@@ -143,8 +155,11 @@ export function parseOpenAIServerMessage(raw: unknown): ParsedOpenAIEvent {
   } else if (type === 'response.done') {
     event.turnComplete = true;
   } else if (type === 'error') {
-    const errObj = msg.error as { message?: string } | undefined;
-    event.errorMessage = errObj?.message ?? 'OpenAI Realtime error';
+    const errObj = msg.error as { message?: string; event_id?: string } | undefined;
+    // Removing an old picture may fail when it is already gone.
+    if (!errObj?.event_id?.startsWith(CLEANUP)) {
+      event.errorMessage = errObj?.message ?? 'OpenAI Realtime error';
+    }
   }
 
   return event;
@@ -162,6 +177,12 @@ export class OpenAIRealtimeClient implements RealtimeClient {
   private voiceRepliesEnabled: boolean;
   private ws: WebSocket | null = null;
   private ready = false;
+  private responding = false;
+  /** Calls the model made and has no result for yet. */
+  private readonly openCalls = new Set<string>();
+  private wantsResponse = false;
+  private frameSeq = 0;
+  private frames: string[] = [];
 
   constructor(options: OpenAIRealtimeOptions) {
     this.apiKey = options.apiKey;
@@ -189,10 +210,7 @@ export class OpenAIRealtimeClient implements RealtimeClient {
     return new Promise<void>((resolve, reject) => {
       let settled = false;
       const ws = new WebSocket(url, {
-        headers: {
-          Authorization: `Bearer ${this.apiKey}`,
-          'OpenAI-Beta': 'realtime=v1'
-        }
+        headers: { Authorization: `Bearer ${this.apiKey}` }
       });
       this.ws = ws;
 
@@ -223,7 +241,12 @@ export class OpenAIRealtimeClient implements RealtimeClient {
           this.callbacks.onInterrupted();
         }
 
+        if (evt.responseStarted) this.responding = true;
+
+        if (evt.inputTranscript) this.callbacks.onInputTranscript?.(evt.inputTranscript);
+
         if (evt.toolCall) {
+          this.openCalls.add(evt.toolCall.callId);
           this.callbacks.onToolCall(evt.toolCall);
         }
 
@@ -236,11 +259,20 @@ export class OpenAIRealtimeClient implements RealtimeClient {
         }
 
         if (evt.turnComplete) {
+          this.responding = false;
+          this.respondWhenPossible();
           this.callbacks.onTurnComplete();
         }
 
+        if (evt.errorMessage && this.replaceTranscriber(evt.errorMessage)) return;
         if (evt.errorMessage) {
-          this.callbacks.onError(new Error(evt.errorMessage));
+          const error = new Error(evt.errorMessage);
+          this.callbacks.onError(error);
+          if (!settled) {
+            settled = true;
+            reject(error);
+            ws.close();
+          }
         }
       });
 
@@ -255,8 +287,10 @@ export class OpenAIRealtimeClient implements RealtimeClient {
 
       ws.on('close', (code, reasonBuf) => {
         const reason = reasonBuf?.toString('utf8') || `closed (${code})`;
-        this.ready = false;
-        this.ws = null;
+        if (this.ws === ws) {
+          this.ready = false;
+          this.ws = null;
+        }
         if (!settled) {
           settled = true;
           reject(new Error(`OpenAI Realtime closed before ready: ${reason}`));
@@ -266,8 +300,21 @@ export class OpenAIRealtimeClient implements RealtimeClient {
     });
   }
 
+  /** A retired transcriber makes the server refuse all settings, so they are sent again with another. */
+  private replaceTranscriber(error: string): boolean {
+    const [used] = modelList.names('openai-realtime-transcribe');
+    if (!used || !error.includes(used) || !isModelGone(error)) return false;
+    modelList.markGone(used);
+    this.ws?.send(JSON.stringify(buildOpenAISessionUpdateMessage(this.voiceRepliesEnabled, this.earMode)));
+    return true;
+  }
+
   disconnect(): void {
     this.ready = false;
+    this.responding = false;
+    this.wantsResponse = false;
+    this.openCalls.clear();
+    this.frames = [];
     if (this.ws) {
       try {
         this.ws.close();
@@ -295,18 +342,37 @@ export class OpenAIRealtimeClient implements RealtimeClient {
         }
       })
     );
-    this.ws.send(JSON.stringify({ type: 'response.create' }));
+    this.wantsResponse = true;
+    this.respondWhenPossible();
   }
 
   sendScreenFrame(frame: ScreenFrame): void {
     if (!this.isConnected() || !this.ws) return;
-    this.ws.send(JSON.stringify(buildOpenAIImageFrameMessage(frame)));
+    const id = `frame_${++this.frameSeq}`;
+    this.ws.send(JSON.stringify(buildOpenAIImageFrameMessage(frame, id)));
+    this.frames.push(id);
+    while (this.frames.length > KEEP_FRAMES) {
+      const old = this.frames.shift()!;
+      this.ws.send(
+        JSON.stringify({ type: 'conversation.item.delete', event_id: `${CLEANUP}${old}`, item_id: old })
+      );
+    }
   }
 
   sendToolResult(result: ToolExecutionResult): void {
     if (!this.isConnected() || !this.ws) return;
-    for (const msg of buildOpenAIToolResultMessages(result)) {
-      this.ws.send(JSON.stringify(msg));
-    }
+    this.ws.send(JSON.stringify(buildOpenAIToolResultMessage(result)));
+    if (result.postFrame) this.sendScreenFrame(result.postFrame);
+    this.openCalls.delete(result.callId);
+    if (!result.quiet) this.wantsResponse = true;
+    this.respondWhenPossible();
+  }
+
+  /** One response at a time, and only after every call of the last one has its result. */
+  private respondWhenPossible(): void {
+    if (!this.wantsResponse || this.responding || this.openCalls.size > 0 || !this.ws) return;
+    this.wantsResponse = false;
+    this.responding = true;
+    this.ws.send(JSON.stringify({ type: 'response.create' }));
   }
 }

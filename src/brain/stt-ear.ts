@@ -1,44 +1,67 @@
-import { SttFallbackClient, UtteranceBuffer, type SttBackend } from '../stt';
+import { listOpenWindows } from '../driver/windows-win32';
+import { buildVocabulary, SttFallbackClient, TurnListener, type SttBackend } from '../stt';
+import { mayStillStartEarly } from './early-start';
+import { matchFastLocalIntent } from './fast-intent';
 
 export interface SttEarOptions {
   backend: SttBackend;
   whisperServerUrl?: string;
+  /** File name of the local model, when Astra Live started the server itself. */
+  whisperModel?: () => string;
   groqApiKey?: string | null;
   openaiApiKey?: string | null;
   onTranscript: (text: string) => void;
   onStatus: (text: string) => void;
   onError: (err: Error) => void;
+  onPartial?: (text: string) => void;
+  onSpeechStart?: () => void;
+  onUnheard?: () => void;
+  onDeadMic?: () => void;
+}
+
+/** Window titles stay on this computer: only local recognition gets them. */
+export function localVocabulary(): string {
+  return buildVocabulary(listOpenWindows(8).map((w) => w.title));
 }
 
 /**
- * Quota-free Voice Ear powered by UtteranceBuffer (RMS VAD) + SttFallbackClient
- * (local whisper-server.exe, Groq whisper-large-v3, or OpenAI gpt-4o-transcribe).
- * Works directly with ChatGPT Sub (Codex), Antigravity, or Gemini Vision brains
- * with zero Gemini Live WebSocket quota.
+ * Quota-free Voice Ear: TurnListener finds each request and SttFallbackClient
+ * (local whisper-server.exe, Groq or OpenAI) turns it into text.
  */
 export class SttEarSession {
   readonly sampleRate = 16000;
+  private readonly listener: TurnListener;
   private readonly client: SttFallbackClient;
-  private readonly vad: UtteranceBuffer;
-  private readonly opts: SttEarOptions;
   private active = false;
-  private transcribing = false;
 
   constructor(opts: SttEarOptions) {
-    this.opts = opts;
-    this.client = new SttFallbackClient({
+    const local = opts.backend === 'whisper-local';
+    const cloudVocabulary = buildVocabulary();
+    const client = new SttFallbackClient({
       backend: opts.backend,
       whisperServerUrl: opts.whisperServerUrl,
       groqApiKey: opts.groqApiKey,
       openaiApiKey: opts.openaiApiKey,
-      language: 'en'
+      language: 'en',
+      localModel: opts.whisperModel,
+      vocabulary: local ? localVocabulary : () => cloudVocabulary
     });
-    this.vad = new UtteranceBuffer({
+    this.client = client;
+    this.listener = new TurnListener({
       sampleRate: this.sampleRate,
-      speechRmsThreshold: 0.008,
-      silenceFlushMs: 550,
-      minSpeechMs: 140,
-      maxUtteranceMs: 12000
+      transcribe: (pcm, signal, glance) => client.transcribePcm16(pcm, this.sampleRate, signal, glance),
+      drafts: local,
+      isLocalCommand: (text) => matchFastLocalIntent(text) !== null,
+      wantsEarlyWords: mayStillStartEarly,
+      onSpeechStart: () => {
+        opts.onStatus('Hearing you…');
+        opts.onSpeechStart?.();
+      },
+      onPartial: opts.onPartial,
+      onFinal: opts.onTranscript,
+      onUnheard: opts.onUnheard,
+      onError: opts.onError,
+      onDeadMic: opts.onDeadMic
     });
   }
 
@@ -47,38 +70,17 @@ export class SttEarSession {
   }
 
   start(): void {
+    this.listener.reset();
     this.active = true;
-    this.vad.reset();
+    void this.client.warmUp().catch(() => {}); // the first request reports problems
   }
 
   stop(): void {
     this.active = false;
-    this.vad.reset();
+    this.listener.reset();
   }
 
   pushAudioBase64(pcm16Base64: string): void {
-    if (!this.active) return;
-    const pcm = Buffer.from(pcm16Base64, 'base64');
-    const utterance = this.vad.push(pcm);
-    if (!utterance) return;
-    void this.transcribeUtterance(utterance);
-  }
-
-  private async transcribeUtterance(utterance: Uint8Array): Promise<void> {
-    if (!this.active || this.transcribing) return;
-    this.transcribing = true;
-    try {
-      this.opts.onStatus('Transcribing…');
-      const text = await this.client.transcribePcm16(utterance, this.sampleRate);
-      if (this.active && text) {
-        this.opts.onTranscript(text);
-      }
-    } catch (err) {
-      if (this.active) {
-        this.opts.onError(err instanceof Error ? err : new Error(String(err)));
-      }
-    } finally {
-      this.transcribing = false;
-    }
+    if (this.active) this.listener.push(Buffer.from(pcm16Base64, 'base64'));
   }
 }

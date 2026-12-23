@@ -22,6 +22,7 @@ interface Win32WindowBindings {
   GetTopWindow: (hWnd: number) => number;
   GetWindow: (hWnd: number, uCmd: number) => number;
   GetWindowTextW: (hWnd: number, buf: Uint16Array, maxCount: number) => number;
+  GetClassNameW: (hWnd: number, buf: Uint16Array, maxCount: number) => number;
   GetWindowRect: (hWnd: number, rect: WindowRect) => boolean;
   IsWindowVisible: (hWnd: number) => boolean;
   IsIconic: (hWnd: number) => boolean;
@@ -34,6 +35,7 @@ interface Win32WindowBindings {
   GetCurrentThreadId: () => number;
   GetWindowLongPtrW: (hWnd: number, nIndex: number) => bigint | number;
   SetWindowLongPtrW: (hWnd: number, nIndex: number, dwNewLong: bigint | number) => bigint | number;
+  DwmGetWindowAttribute: (hWnd: number, attr: number, value: number[], size: number) => number;
   SetWindowPos: (
     hWnd: number,
     hWndInsertAfter: number,
@@ -55,6 +57,7 @@ function loadWindowBindings(): Win32WindowBindings {
 
   const user32 = koffi.load('user32.dll');
   const kernel32 = koffi.load('kernel32.dll');
+  const dwmapi = koffi.load('dwmapi.dll');
   const RECT = koffi.struct('ASTRA_RECT', {
     left: 'long',
     top: 'long',
@@ -68,6 +71,7 @@ function loadWindowBindings(): Win32WindowBindings {
     GetTopWindow: user32.func('uintptr_t __stdcall GetTopWindow(uintptr_t hWnd)'),
     GetWindow: user32.func('uintptr_t __stdcall GetWindow(uintptr_t hWnd, uint32 uCmd)'),
     GetWindowTextW: user32.func('int __stdcall GetWindowTextW(uintptr_t hWnd, _Out_ uint16 *lpString, int nMaxCount)'),
+    GetClassNameW: user32.func('int __stdcall GetClassNameW(uintptr_t hWnd, _Out_ uint16 *lpClassName, int nMaxCount)'),
     GetWindowRect: user32.func('bool __stdcall GetWindowRect(uintptr_t hWnd, _Out_ ASTRA_RECT *lpRect)'),
     IsWindowVisible: user32.func('bool __stdcall IsWindowVisible(uintptr_t hWnd)'),
     IsIconic: user32.func('bool __stdcall IsIconic(uintptr_t hWnd)'),
@@ -80,6 +84,9 @@ function loadWindowBindings(): Win32WindowBindings {
     GetCurrentThreadId: kernel32.func('uint32 __stdcall GetCurrentThreadId()'),
     GetWindowLongPtrW: user32.func('int64 __stdcall GetWindowLongPtrW(uintptr_t hWnd, int nIndex)'),
     SetWindowLongPtrW: user32.func('int64 __stdcall SetWindowLongPtrW(uintptr_t hWnd, int nIndex, int64 dwNewLong)'),
+    DwmGetWindowAttribute: dwmapi.func(
+      'int32 __stdcall DwmGetWindowAttribute(uintptr_t hWnd, uint32 attr, _Out_ int32 *value, uint32 size)'
+    ),
     SetWindowPos: user32.func(
       'bool __stdcall SetWindowPos(uintptr_t hWnd, uintptr_t hWndInsertAfter, int X, int Y, int cx, int cy, uint32 uFlags)'
     )
@@ -109,27 +116,9 @@ export function getActiveWindowTitle(): string {
   }
 }
 
-/**
- * Returns the physical screen bounding rect of the currently focused desktop window
- * (ignoring Astra Live's own capsule/overlay windows).
- */
+/** Physical bounds of the window the user is working in (never Astra Live itself). */
 export function getActiveWindowRect(): WindowRect | null {
-  if (process.platform !== 'win32') return null;
-  try {
-    const api = loadWindowBindings();
-    const hwnd = api.GetForegroundWindow();
-    if (!hwnd) return null;
-    const title = readWindowTitle(api, hwnd);
-    if (title === 'Astra Live' || title === 'Astra Live Overlay') {
-      return null;
-    }
-    const rect: WindowRect = { left: 0, top: 0, right: 0, bottom: 0 };
-    if (!api.GetWindowRect(hwnd, rect)) return null;
-    if (rect.right <= rect.left || rect.bottom <= rect.top) return null;
-    return rect;
-  } catch {
-    return null;
-  }
+  return getWorkingWindow()?.rect ?? null;
 }
 
 export function getWindowRectByHwnd(hwnd: number): WindowRect | null {
@@ -143,6 +132,13 @@ export function getWindowRectByHwnd(hwnd: number): WindowRect | null {
   } catch {
     return null;
   }
+}
+
+/** Notifications, the touch keyboard, Start and Search: on top of apps, but not apps. */
+function isSystemPopup(api: Win32WindowBindings, hwnd: number): boolean {
+  const buf = new Uint16Array(64);
+  const len = api.GetClassNameW(hwnd, buf, buf.length);
+  return Buffer.from(buf.buffer, 0, Math.max(0, len) * 2).toString('utf16le') === 'Windows.UI.Core.CoreWindow';
 }
 
 /**
@@ -164,7 +160,8 @@ export function listOpenWindows(limit = 30): DesktopWindowInfo[] {
           title.length > 0 &&
           title !== 'Astra Live' &&
           title !== 'Astra Live Overlay' &&
-          title !== 'Program Manager'
+          title !== 'Program Manager' &&
+          !isSystemPopup(api, hwnd)
         ) {
           const rect = getWindowRectByHwnd(hwnd) ?? undefined;
           results.push({ hwnd, title, rect });
@@ -179,6 +176,40 @@ export function listOpenWindows(limit = 30): DesktopWindowInfo[] {
   }
 }
 
+const OWN_TITLES = new Set(['Astra Live', 'Astra Live Overlay']);
+const DWMWA_CLOAKED = 14;
+
+/** True while one of Astra Live's own windows has the keyboard. */
+export function isAstraInFront(): boolean {
+  return OWN_TITLES.has(getActiveWindowTitle());
+}
+
+/**
+ * The window the user is working in: the focused one, or the one right behind
+ * Astra Live when the user has just typed into the capsule.
+ */
+export function getWorkingWindow(): DesktopWindowInfo | null {
+  if (process.platform !== 'win32') return null;
+  try {
+    const api = loadWindowBindings();
+    const front = api.GetForegroundWindow();
+    const title = readWindowTitle(api, front);
+    if (front && !OWN_TITLES.has(title)) {
+      return { hwnd: front, title, rect: getWindowRectByHwnd(front) ?? undefined };
+    }
+    return (
+      listOpenWindows(50).find((w) => {
+        if (!w.rect || api.IsIconic(w.hwnd)) return false;
+        // Suspended store apps report themselves as visible.
+        const cloaked = [0];
+        return api.DwmGetWindowAttribute(w.hwnd, DWMWA_CLOAKED, cloaked, 4) !== 0 || cloaked[0] === 0;
+      }) ?? null
+    );
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Finds the first visible window whose title contains `query` (case-insensitive)
  * and brings it to the foreground.
@@ -187,15 +218,34 @@ export function focusWindowByTitle(query: string): DesktopWindowInfo | null {
   if (process.platform !== 'win32') return null;
   const needle = query.trim().toLowerCase();
   if (!needle) return null;
-
-  const api = loadWindowBindings();
-  const windows = listOpenWindows(50);
-  const match = windows.find((w) => w.title.toLowerCase().includes(needle));
+  const match = listOpenWindows(50).find((w) => w.title.toLowerCase().includes(needle));
   if (!match) return null;
+  focusWindow(match.hwnd);
+  return match;
+}
 
+/** True when the window, or a dialog or panel of the same app thread, has the keyboard. */
+export function isInFront(hwnd: number): boolean {
+  if (process.platform !== 'win32') return true;
+  try {
+    const api = loadWindowBindings();
+    const front = api.GetForegroundWindow();
+    return (
+      front === hwnd ||
+      (!!front && api.GetWindowThreadProcessId(front, null) === api.GetWindowThreadProcessId(hwnd, null))
+    );
+  } catch {
+    return true;
+  }
+}
+
+/** Brings a window to the foreground. */
+export function focusWindow(hwnd: number): void {
+  if (process.platform !== 'win32' || !hwnd) return;
+  const api = loadWindowBindings();
   const fgHwnd = api.GetForegroundWindow();
   const fgThread = fgHwnd ? api.GetWindowThreadProcessId(fgHwnd, null) : 0;
-  const targetThread = api.GetWindowThreadProcessId(match.hwnd, null);
+  const targetThread = api.GetWindowThreadProcessId(hwnd, null);
   const myThread = api.GetCurrentThreadId();
 
   let attachedFg = false;
@@ -209,18 +259,17 @@ export function focusWindowByTitle(query: string): DesktopWindowInfo | null {
       attachedTarget = api.AttachThreadInput(myThread, targetThread, true);
     }
 
-    if (api.IsIconic(match.hwnd)) {
-      api.ShowWindow(match.hwnd, SW_RESTORE);
+    if (api.IsIconic(hwnd)) {
+      api.ShowWindow(hwnd, SW_RESTORE);
     } else {
-      api.ShowWindow(match.hwnd, SW_SHOW);
+      api.ShowWindow(hwnd, SW_SHOW);
     }
-    api.BringWindowToTop(match.hwnd);
-    api.SetForegroundWindow(match.hwnd);
+    api.BringWindowToTop(hwnd);
+    api.SetForegroundWindow(hwnd);
   } finally {
     if (attachedTarget) api.AttachThreadInput(myThread, targetThread, false);
     if (attachedFg) api.AttachThreadInput(myThread, fgThread, false);
   }
-  return match;
 }
 
 /**

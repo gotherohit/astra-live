@@ -1,5 +1,6 @@
 import type { AstraOrbAPI } from '../../preload/orb';
 import type {
+  AskMode,
   BrainMode,
   EndpointConfigUpdate,
   KeyProvider,
@@ -95,6 +96,14 @@ const btnKeyCancel = document.getElementById('btn-key-cancel') as HTMLButtonElem
 const btnKeySave = document.getElementById('btn-key-save') as HTMLButtonElement;
 
 const toggleVoice = document.getElementById('toggle-voice') as HTMLInputElement;
+const ASK_HINTS: Record<AskMode, string> = {
+  careful: 'Asks before every delete, even a few letters, and before sending or closing.',
+  balanced: 'Asks before deleting files or emails, sending and closing. Edits that Ctrl+Z reverses just happen.',
+  handsfree: 'Asks once per task before deleting or closing. Sends without asking if you told it to. Always asks for payments, passwords and system changes.'
+};
+const askSelect = document.getElementById('ask-select') as HTMLSelectElement;
+const askHint = document.getElementById('ask-hint') as HTMLDivElement;
+const toggleFast = document.getElementById('toggle-fast') as HTMLInputElement;
 const toggleScreen = document.getElementById('toggle-screen') as HTMLInputElement;
 const captureMeta = document.getElementById('capture-meta') as HTMLElement;
 const btnStopSpeaking = document.getElementById('btn-stop-speaking') as HTMLButtonElement;
@@ -293,6 +302,117 @@ const WHISPER_MODEL_REQS: Record<WhisperModelId, string> = {
   'large-v3-turbo-q5_0': '~620 MB disk · ~1.1 GB RAM · Win x64'
 };
 
+const liveModelBox = document.getElementById('live-model-box') as HTMLElement;
+const liveModelSelect = document.getElementById('live-model-select') as HTMLSelectElement;
+const liveModelType = document.getElementById('live-model-type') as HTMLElement;
+const liveModelInput = document.getElementById('live-model-input') as HTMLInputElement;
+const liveModelHint = document.getElementById('live-model-hint') as HTMLElement;
+const btnLiveModelUse = document.getElementById('btn-live-model-use') as HTMLButtonElement;
+const TYPE_A_NAME = '__type__';
+type LiveEar = 'gemini' | 'openai';
+const liveModels: Partial<Record<LiveEar, string[]>> = {};
+let liveEar: LiveEar | null = null;
+let liveChosen = 'auto';
+let liveBusy = false;
+
+function sayLiveModel(text: string, problem = false): void {
+  liveModelHint.textContent = text;
+  liveModelHint.classList.toggle('problem', problem);
+}
+
+function describeLiveChoice(): void {
+  sayLiveModel(
+    liveChosen === 'auto'
+      ? 'Auto uses a model we have tested, and changes it if it is retired.'
+      : `Astra Live uses ${liveChosen}. Choose Auto if you notice problems.`
+  );
+}
+
+function fillLiveModels(): void {
+  const names = [...new Set([...(liveChosen === 'auto' ? [] : [liveChosen]), ...((liveEar && liveModels[liveEar]) ?? [])])];
+  liveModelSelect.replaceChildren(
+    new Option('Auto (recommended)', 'auto'),
+    ...names.map((m) => new Option(m, m)),
+    new Option('Type a name…', TYPE_A_NAME)
+  );
+  liveModelSelect.value = liveChosen;
+}
+
+function renderLiveModel(status: LiveStatus): void {
+  const ear = status.settings.provider;
+  const cfg = status.providerConfig;
+  const isLive = (ear === 'gemini' && cfg.hasGeminiKey) || (ear === 'openai' && cfg.hasOpenaiKey);
+  liveModelBox.classList.toggle('hidden', !isLive);
+  if (!isLive) {
+    liveEar = null;
+    return;
+  }
+  const chosen = ear === 'gemini' ? cfg.geminiLiveModel : cfg.openaiLiveModel;
+  // The status comes many times a second: leave the box alone unless something is new.
+  if (!liveBusy && (liveEar !== ear || liveChosen !== chosen)) {
+    liveEar = ear;
+    liveChosen = chosen;
+    liveModelType.classList.add('hidden');
+    fillLiveModels();
+    describeLiveChoice();
+  }
+  if (activeTab === 'settings' && !liveModels[ear]) void loadLiveModels(ear);
+}
+
+async function loadLiveModels(ear: LiveEar): Promise<void> {
+  liveModels[ear] = [];
+  const res = await window.astraOrb.fetchLiveModels(ear).catch(() => ({ models: [] as string[], error: 'Could not load the list' }));
+  liveModels[ear] = res.models;
+  if (res.error) setTimeout(() => delete liveModels[ear], 60_000); // look again later
+  if (liveEar !== ear || liveBusy) return;
+  // Not while the user is choosing or typing.
+  if (document.activeElement !== liveModelSelect && liveModelType.classList.contains('hidden')) fillLiveModels();
+  if (res.error) sayLiveModel(`${res.error}. Auto still works, or type a name.`, true);
+}
+
+async function chooseLiveModel(model: string): Promise<void> {
+  const ear = liveEar;
+  if (!ear || !model || liveBusy) return;
+  liveBusy = true;
+  liveModelSelect.disabled = liveModelInput.disabled = btnLiveModelUse.disabled = providerSelect.disabled = true;
+  if (model !== 'auto') sayLiveModel(`Testing ${model}…`);
+  const typing = !liveModelType.classList.contains('hidden');
+  let error = 'Could not test the model';
+  try {
+    const res = await window.astraOrb.chooseLiveModel(ear, model);
+    error = res.error ?? '';
+    const cfg = res.status.providerConfig;
+    liveChosen = ear === 'gemini' ? cfg.geminiLiveModel : cfg.openaiLiveModel;
+  } catch {
+    // Said below.
+  }
+  liveBusy = false;
+  liveModelSelect.disabled = liveModelInput.disabled = btnLiveModelUse.disabled = providerSelect.disabled = false;
+  fillLiveModels();
+  if (error) {
+    // Keep what was typed, so a typo can be corrected.
+    if (typing) liveModelSelect.value = TYPE_A_NAME;
+    sayLiveModel(`${error}. Still using ${liveChosen === 'auto' ? 'Auto' : liveChosen}.`, true);
+    return;
+  }
+  liveModelType.classList.add('hidden');
+  liveModelInput.value = '';
+  if (liveChosen === 'auto') describeLiveChoice();
+  else sayLiveModel(`${liveChosen} connects. It is used the next time you start listening.`);
+}
+
+liveModelSelect.addEventListener('change', () => {
+  const typing = liveModelSelect.value === TYPE_A_NAME;
+  liveModelType.classList.toggle('hidden', !typing);
+  if (!typing) return void chooseLiveModel(liveModelSelect.value);
+  sayLiveModel('Use this for a live model that is missing from the list. It is tested before it is saved.');
+  liveModelInput.focus();
+});
+btnLiveModelUse.addEventListener('click', () => void chooseLiveModel(liveModelInput.value.trim()));
+liveModelInput.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') void chooseLiveModel(liveModelInput.value.trim());
+});
+
 let whisperModelInitialized = false;
 let forceShowWhisperModels = false;
 
@@ -314,6 +434,8 @@ function renderSettings(status: LiveStatus): void {
     btnEarKey.className = `status-badge ${st.hasKey ? 'ok' : 'missing'}`;
     btnEarKey.disabled = false;
   }
+
+  renderLiveModel(status);
 
   // Local Whisper server controls
   const isLocalWhisper = ear === 'whisper-local' || ear === 'whisper-ws';
@@ -486,9 +608,12 @@ function renderStatus(status: LiveStatus): void {
   if (!isListening && !isExecuting && status.state === 'paused') {
     capsuleInput.placeholder = 'Paused — type or click mic to resume';
   } else if (!isListening && !isExecuting) {
-    capsuleInput.placeholder = 'Ask Astra anything...';
+    capsuleInput.placeholder = 'Ask Astra Live anything...';
   }
 
+  const keys = status.shortcut ? ` (${status.shortcut})` : '';
+  btnMic.title = `Start / Stop Listening${keys}`;
+  btnPanelMic.title = `Toggle Voice${keys}`;
   btnMic.classList.toggle('hidden', isListening || isExecuting);
   btnPause.classList.toggle('hidden', !isExecuting);
   btnStop.classList.toggle('hidden', !(isListening || isExecuting));
@@ -496,6 +621,9 @@ function renderStatus(status: LiveStatus): void {
 
   toggleVoice.checked = status.settings.voiceRepliesEnabled;
   toggleScreen.checked = status.settings.screenStreamEnabled;
+  toggleFast.checked = status.settings.fastModelFirst;
+  askSelect.value = status.settings.askMode;
+  askHint.textContent = ASK_HINTS[status.settings.askMode];
   btnStopSpeaking.classList.toggle('hidden', !status.isSpeaking);
 
   captureMeta.textContent = status.captureStats.active
@@ -761,6 +889,14 @@ toggleVoice.addEventListener('change', () => {
   }
 });
 
+askSelect.addEventListener('change', () => {
+  window.astraOrb.updateSettings({ askMode: askSelect.value as AskMode });
+});
+
+toggleFast.addEventListener('change', () => {
+  window.astraOrb.updateSettings({ fastModelFirst: toggleFast.checked });
+});
+
 toggleScreen.addEventListener('change', () => {
   window.astraOrb.updateSettings({ screenStreamEnabled: toggleScreen.checked });
 });
@@ -806,10 +942,21 @@ window.astraOrb.onMicControl(({ active, sampleRate }) => {
         },
         (rms) => {
           liveAudioLevel = Math.max(liveAudioLevel, rms);
-        }
+        },
+        () => window.astraOrb.reportMicProblem('The microphone was disconnected.')
       )
-      .catch((err) => {
+      .catch((err: unknown) => {
         console.error('[Astra Live] Mic capture failed:', err);
+        const name = err instanceof DOMException ? err.name : '';
+        window.astraOrb.reportMicProblem(
+          name === 'NotAllowedError'
+            ? 'Windows is blocking the microphone. Allow it in Settings > Privacy > Microphone.'
+            : name === 'NotFoundError'
+              ? 'No microphone found. Connect one and click Mic again.'
+              : name === 'NotReadableError'
+                ? 'The microphone is in use by another app or not working.'
+                : `The microphone could not be opened (${name || String(err)}).`
+        );
       });
   } else {
     mic.stop();

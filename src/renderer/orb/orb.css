@@ -85,6 +85,16 @@ body {
   box-shadow:
     0 12px 36px rgba(0, 0, 0, 0.52),
     0 0 22px rgba(245, 158, 11, 0.26);
+  animation: needs-you 1.4s ease-in-out infinite;
+}
+
+@keyframes needs-you {
+  50% {
+    border-color: #fbbf24;
+    box-shadow:
+      0 12px 36px rgba(0, 0, 0, 0.52),
+      0 0 30px rgba(245, 158, 11, 0.75);
+  }
 }
 
 .capsule.state-completed {
@@ -868,6 +878,44 @@ body {
   display: flex;
   justify-content: flex-end;
   gap: 6px;
+}
+
+.ask-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ask-title {
+  font-size: 11.5px;
+  color: #cbd5e1;
+}
+
+.ask-row .compact-select {
+  width: auto;
+  min-width: 118px;
+}
+
+.ask-hint {
+  margin-top: 6px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: #94a3b8;
+}
+
+.live-model-label {
+  flex: none;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+#live-model-box .ask-hint {
+  margin-top: 0;
+}
+
+#live-model-box .ask-hint.problem {
+  color: #fbbf24;
 }
 
 .toggles-inline {

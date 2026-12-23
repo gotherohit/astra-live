@@ -1,7 +1,7 @@
 import WebSocket from 'ws';
 import type { ScreenFrame } from '../shared/types';
 import { buildSystemPrompt, buildVoiceEarPrompt } from './prompt';
-import { DESKTOP_TOOLS, EAR_TOOLS, toGeminiFunctionDeclarations } from './tools';
+import { EAR_TOOLS, LIVE_TOOLS, toGeminiFunctionDeclarations } from './tools';
 import type {
   RealtimeClient,
   RealtimeClientCallbacks,
@@ -25,14 +25,21 @@ export interface ParsedGeminiEvent {
   cancelledToolCallIds?: string[];
   audioChunks?: Array<{ pcm16Base64: string; sampleRate: number }>;
   textParts?: string[];
+  inputTranscript?: string;
 }
 
 export function buildGeminiSetupMessage(
   model: string,
   voiceRepliesEnabled: boolean,
-  earMode = false
+  earMode = false,
+  /** False leaves out everything that an older model may reject. */
+  extras = true
 ): Record<string, unknown> {
   const fullModel = model.startsWith('models/') ? model : `models/${model}`;
+  const functionDeclarations = toGeminiFunctionDeclarations(earMode ? EAR_TOOLS : LIVE_TOOLS).map((tool) =>
+    // Newer models carry on without waiting for a result unless told otherwise.
+    extras && !earMode ? { ...tool, behavior: 'BLOCKING' } : tool
+  );
   return {
     setup: {
       model: fullModel,
@@ -51,10 +58,20 @@ export function buildGeminiSetupMessage(
           disabled: false,
           startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
           endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
-          prefixPaddingMs: 200,
-          silenceDurationMs: 500
+          prefixPaddingMs: 300,
+          // Long enough for a short pause in the middle of a request.
+          silenceDurationMs: 700
         }
       },
+      ...(extras
+        ? {
+            inputAudioTranscription: {},
+            // Shown as a caption when spoken replies are off.
+            outputAudioTranscription: {},
+            // Without this, Google ends a session with audio and video after two minutes.
+            contextWindowCompression: { slidingWindow: {} }
+          }
+        : {}),
       systemInstruction: {
         parts: [
           {
@@ -64,11 +81,7 @@ export function buildGeminiSetupMessage(
           }
         ]
       },
-      tools: [
-        {
-          functionDeclarations: toGeminiFunctionDeclarations(earMode ? EAR_TOOLS : DESKTOP_TOOLS)
-        }
-      ]
+      tools: [{ functionDeclarations }]
     }
   };
 }
@@ -79,12 +92,10 @@ export function buildGeminiAudioChunkMessage(
 ): Record<string, unknown> {
   return {
     realtimeInput: {
-      mediaChunks: [
-        {
-          mimeType: `audio/pcm;rate=${sampleRate}`,
-          data: pcm16Base64
-        }
-      ]
+      audio: {
+        mimeType: `audio/pcm;rate=${sampleRate}`,
+        data: pcm16Base64
+      }
     }
   };
 }
@@ -92,12 +103,10 @@ export function buildGeminiAudioChunkMessage(
 export function buildGeminiImageFrameMessage(frame: ScreenFrame): Record<string, unknown> {
   return {
     realtimeInput: {
-      mediaChunks: [
-        {
-          mimeType: 'image/jpeg',
-          data: frame.jpegBase64
-        }
-      ]
+      video: {
+        mimeType: 'image/jpeg',
+        data: frame.jpegBase64
+      }
     }
   };
 }
@@ -111,6 +120,8 @@ export function buildGeminiToolResponseMessage(
         {
           id: result.callId,
           name: result.name,
+          // Otherwise the model reacts to the receipt, often by asking for the same thing again.
+          ...(result.quiet ? { scheduling: 'SILENT' } : {}),
           response: {
             ok: result.ok,
             message: result.message,
@@ -158,6 +169,11 @@ export function parseGeminiServerMessage(raw: unknown): ParsedGeminiEvent {
     if (serverContent.turnComplete === true) {
       event.turnComplete = true;
     }
+    const heard = serverContent.inputTranscription as { text?: unknown } | undefined;
+    if (typeof heard?.text === 'string' && heard.text) event.inputTranscript = heard.text;
+
+    const said = serverContent.outputTranscription as { text?: unknown } | undefined;
+    if (typeof said?.text === 'string' && said.text) event.textParts = [said.text];
 
     const modelTurn = serverContent.modelTurn as { parts?: Array<Record<string, unknown>> } | undefined;
     if (Array.isArray(modelTurn?.parts)) {
@@ -182,7 +198,7 @@ export function parseGeminiServerMessage(raw: unknown): ParsedGeminiEvent {
       }
 
       if (audioChunks.length > 0) event.audioChunks = audioChunks;
-      if (textParts.length > 0) event.textParts = textParts;
+      if (textParts.length > 0) event.textParts = [...(event.textParts ?? []), ...textParts];
     }
   }
 
@@ -201,6 +217,7 @@ export class GeminiLiveClient implements RealtimeClient {
   private voiceRepliesEnabled: boolean;
   private ws: WebSocket | null = null;
   private ready = false;
+  private closeCode = 0;
 
   constructor(options: GeminiLiveOptions) {
     this.apiKey = options.apiKey;
@@ -218,8 +235,19 @@ export class GeminiLiveClient implements RealtimeClient {
     this.voiceRepliesEnabled = enabled;
   }
 
-  connect(): Promise<void> {
+  async connect(): Promise<void> {
+    try {
+      await this.open(true);
+    } catch (err) {
+      // A model that does not know one of the newer options rejects the setup message (1007).
+      if (this.closeCode !== 1007) throw err;
+      await this.open(false);
+    }
+  }
+
+  private open(extras: boolean): Promise<void> {
     this.disconnect();
+    this.closeCode = 0;
     const url = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(this.apiKey)}`;
 
     return new Promise<void>((resolve, reject) => {
@@ -228,7 +256,12 @@ export class GeminiLiveClient implements RealtimeClient {
       this.ws = ws;
 
       ws.on('open', () => {
-        const setup = buildGeminiSetupMessage(this.model, this.voiceRepliesEnabled, this.earMode);
+        const setup = buildGeminiSetupMessage(
+          this.model,
+          this.voiceRepliesEnabled,
+          this.earMode,
+          extras
+        );
         ws.send(JSON.stringify(setup));
       });
 
@@ -249,6 +282,10 @@ export class GeminiLiveClient implements RealtimeClient {
             resolve();
           }
           this.callbacks.onConnected();
+        }
+
+        if (evt.inputTranscript) {
+          this.callbacks.onInputTranscript?.(evt.inputTranscript);
         }
 
         if (evt.interrupted) {
@@ -293,11 +330,15 @@ export class GeminiLiveClient implements RealtimeClient {
 
       ws.on('close', (code, reasonBuf) => {
         const reason = reasonBuf?.toString('utf8') || `closed (${code})`;
-        this.ready = false;
-        this.ws = null;
+        if (this.ws === ws) {
+          this.ready = false;
+          this.ws = null;
+        }
         if (!settled) {
           settled = true;
+          this.closeCode = code;
           reject(new Error(`Gemini Live closed before setup: ${reason}`));
+          if (extras && code === 1007) return; // connect() tries again
         }
         this.callbacks.onDisconnected(reason);
       });

@@ -266,6 +266,7 @@ async function downloadToBuffer(
 export class LocalWhisperManager {
   private child: ChildProcess | null = null;
   private managedRunning = false;
+  private managedModel = '';
   private lastExternalProbe = false;
   private installing = false;
   private installProgress: number | null = null;
@@ -502,6 +503,7 @@ export class LocalWhisperManager {
 
       this.child = proc;
       this.managedRunning = true;
+      this.managedModel = path.basename(modelPath);
 
       let errTail = '';
       proc.stderr?.on('data', (chunk: Buffer) => {
@@ -535,6 +537,11 @@ export class LocalWhisperManager {
     }
 
     return this.getStatus(creds);
+  }
+
+  /** Model of the server Astra Live started; empty for a server it did not start. */
+  runningModel(): string {
+    return this.managedRunning ? this.managedModel : '';
   }
 
   stop(): void {

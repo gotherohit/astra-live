@@ -1,3 +1,4 @@
+import { listScreenModels } from './gemini-models';
 import type { NormalizedPoint, NormalizedRect, ScreenFrame } from '../shared/types';
 
 export interface GroundedTarget {
@@ -79,27 +80,8 @@ export class VisualGrounder {
     if (this.resolvedFallbackModel) return null;
     this.resolvedFallbackModel = true;
     try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(this.apiKey)}`
-      );
-      if (!res.ok) return null;
-      const json = (await res.json()) as {
-        models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
-      };
-      const candidates = (json.models ?? [])
-        .filter(
-          (m) =>
-            typeof m.name === 'string' &&
-            /flash/i.test(m.name) &&
-            !/live|audio|tts|image/i.test(m.name) &&
-            Array.isArray(m.supportedGenerationMethods) &&
-            m.supportedGenerationMethods.includes('generateContent')
-        )
-        .map((m) => m.name!.replace(/^models\//, ''));
-      if (candidates.length === 0) return null;
-      // Prefer newest stable flash model
-      candidates.sort().reverse();
-      return candidates[0];
+      const { models } = await listScreenModels(this.apiKey);
+      return models.find((id) => id !== this.model) ?? null;
     } catch {
       return null;
     }

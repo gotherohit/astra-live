@@ -26,6 +26,9 @@ export interface AstraOrbAPI {
   saveApiKey: (req: SetupKeyRequest) => Promise<LiveStatus>;
   saveEndpointConfig: (update: EndpointConfigUpdate) => Promise<LiveStatus>;
   fetchBrainModels: (brainMode: AppSettings['brainMode']) => Promise<{ models: string[]; error?: string }>;
+  fetchLiveModels: (provider: 'gemini' | 'openai') => Promise<{ models: string[]; error?: string }>;
+  /** Tests the model first. With an error, nothing was changed. */
+  chooseLiveModel: (provider: 'gemini' | 'openai', model: string) => Promise<{ status: LiveStatus; error?: string }>;
   controlLocalWhisper: (action: 'start' | 'stop' | 'probe') => Promise<LiveStatus>;
   installLocalWhisper: (model: WhisperModelId) => Promise<LiveStatus>;
   pickWhisperDir: () => Promise<LiveStatus>;
@@ -33,6 +36,7 @@ export interface AstraOrbAPI {
   signInWithChatGPT: () => Promise<LiveStatus>;
   stopSpeaking: () => void;
   sendAudioInput: (payload: AudioChunkPayload) => void;
+  reportMicProblem: (reason: string) => void;
   runSmokeTest: () => Promise<SmokeTestResult>;
   openHistory: () => void;
   closeApp: () => void;
@@ -54,6 +58,8 @@ const api: AstraOrbAPI = {
   saveApiKey: (req) => ipcRenderer.invoke(IPC.ORB_SAVE_API_KEY, req),
   saveEndpointConfig: (update) => ipcRenderer.invoke(IPC.ORB_SAVE_ENDPOINT_CONFIG, update),
   fetchBrainModels: (brainMode) => ipcRenderer.invoke(IPC.ORB_FETCH_BRAIN_MODELS, brainMode),
+  fetchLiveModels: (provider) => ipcRenderer.invoke(IPC.ORB_FETCH_LIVE_MODELS, provider),
+  chooseLiveModel: (provider, model) => ipcRenderer.invoke(IPC.ORB_CHOOSE_LIVE_MODEL, provider, model),
   controlLocalWhisper: (action) => ipcRenderer.invoke(IPC.ORB_LOCAL_WHISPER_CONTROL, action),
   installLocalWhisper: (model) => ipcRenderer.invoke(IPC.ORB_LOCAL_WHISPER_INSTALL, model),
   pickWhisperDir: () => ipcRenderer.invoke(IPC.ORB_PICK_WHISPER_DIR),
@@ -61,6 +67,7 @@ const api: AstraOrbAPI = {
   signInWithChatGPT: () => ipcRenderer.invoke(IPC.ORB_CHATGPT_SIGNIN),
   stopSpeaking: () => ipcRenderer.send(IPC.ORB_STOP_SPEAKING),
   sendAudioInput: (payload) => ipcRenderer.send(IPC.ORB_AUDIO_INPUT, payload),
+  reportMicProblem: (reason) => ipcRenderer.send(IPC.ORB_MIC_PROBLEM, reason),
   runSmokeTest: () => ipcRenderer.invoke(IPC.ORB_RUN_SMOKE_TEST),
   openHistory: () => ipcRenderer.send(IPC.ORB_OPEN_HISTORY),
   closeApp: () => ipcRenderer.send(IPC.ORB_CLOSE_APP),

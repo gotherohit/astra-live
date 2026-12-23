@@ -7,6 +7,8 @@ export interface ToolCallRequest {
 }
 
 export interface ToolExecutionResult {
+  /** Only a receipt: a live model must not start a new turn because of it. */
+  quiet?: boolean;
   callId: string;
   name: string;
   ok: boolean;
@@ -18,7 +20,11 @@ export interface ToolExecutionResult {
   screenChanged?: boolean;
   diffScore?: number;
   postFrame?: ScreenFrame;
+  /** Enlarged picture of what the action changed, sent along to save a look. */
+  detail?: { frame: ScreenFrame; before?: ScreenFrame; note: string };
   stopSession?: boolean;
+  /** Set when a batch did everything the user asked: the confirmation to show. */
+  finished?: string;
 }
 
 export interface RealtimeClientCallbacks {
@@ -31,6 +37,8 @@ export interface RealtimeClientCallbacks {
   onAudioOutput: (pcm16Base64: string, sampleRate: number) => void;
   onTextOutput: (text: string) => void;
   onTurnComplete: () => void;
+  /** Pieces of what the ear understood the user to say. */
+  onInputTranscript?: (text: string) => void;
 }
 
 export interface RealtimeClient {

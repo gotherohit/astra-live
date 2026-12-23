@@ -1,48 +1,3 @@
-/**
- * Downsamples Float32 PCM audio from `inRate` to `outRate`, applies gentle soft-clipped
- * speech gain so normal conversational voices are clearly heard, and converts to Int16 LE bytes.
- */
-function downsampleToPcm16(
-  input: Float32Array,
-  inRate: number,
-  outRate: number,
-  gain = 2.2
-): Uint8Array {
-  const softClip = (v: number): number => {
-    const boosted = v * gain;
-    // Smooth tanh-like soft limiter so normal voices get boosted without harsh clipping
-    return Math.tanh(boosted);
-  };
-
-  if (inRate === outRate) {
-    const out = new Int16Array(input.length);
-    for (let i = 0; i < input.length; i++) {
-      const s = softClip(input[i]);
-      out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
-    }
-    return new Uint8Array(out.buffer);
-  }
-
-  const ratio = inRate / outRate;
-  const newLength = Math.max(1, Math.floor(input.length / ratio));
-  const out = new Int16Array(newLength);
-
-  for (let i = 0; i < newLength; i++) {
-    const start = Math.floor(i * ratio);
-    const end = Math.min(input.length, Math.floor((i + 1) * ratio));
-    let sum = 0;
-    let count = 0;
-    for (let j = start; j < end; j++) {
-      sum += input[j];
-      count++;
-    }
-    const sample = count > 0 ? softClip(sum / count) : 0;
-    out[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
-  }
-
-  return new Uint8Array(out.buffer);
-}
-
 function uint8ToBase64(bytes: Uint8Array): string {
   let binary = '';
   const chunkSize = 0x8000;
@@ -62,79 +17,67 @@ function base64ToInt16(base64: string): Int16Array {
   return new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 2));
 }
 
+/** 20 ms of mono PCM16 per message, matching the speech detector's frame. */
+const WORKLET_URL = './mic-worklet.js';
+
 export class MicCaptureController {
   private stream: MediaStream | null = null;
   private ctx: AudioContext | null = null;
-  private processor: ScriptProcessorNode | null = null;
-  private source: MediaStreamAudioSourceNode | null = null;
-  private silentSink: GainNode | null = null;
-  private active = false;
+  private generation = 0;
 
   async start(
     targetSampleRate: number,
     onChunk: (pcm16Base64: string, sampleRate: number) => void,
-    onLevel?: (rms: number) => void
+    onLevel?: (rms: number) => void,
+    onEnded?: () => void
   ): Promise<void> {
     this.stop();
+    const generation = this.generation;
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         channelCount: 1,
-        // Disable aggressive WebRTC noiseSuppression so soft/normal voices are not gated out.
         echoCancellation: true,
-        noiseSuppression: false,
+        // Speech recognition copes with a quiet voice, not with a fan over it.
+        noiseSuppression: true,
         autoGainControl: true
       }
     });
-
-    const ctx = new AudioContext();
-    const source = ctx.createMediaStreamSource(stream);
-    const processor = ctx.createScriptProcessor(2048, 1, 1);
-    const silentSink = ctx.createGain();
-    silentSink.gain.value = 0;
-
-    processor.onaudioprocess = (event) => {
-      if (!this.active) return;
-      const input = event.inputBuffer.getChannelData(0);
-      if (onLevel) {
-        let sumSq = 0;
-        for (let i = 0; i < input.length; i += 4) {
-          sumSq += input[i] * input[i];
-        }
-        const rms = Math.sqrt(sumSq / Math.max(1, Math.ceil(input.length / 4)));
-        onLevel(Math.min(1, rms * 8));
-      }
-      const pcmBytes = downsampleToPcm16(input, ctx.sampleRate, targetSampleRate, 2.2);
-      onChunk(uint8ToBase64(pcmBytes), targetSampleRate);
+    // The browser resamples properly for a context at the wanted rate.
+    const ctx = new AudioContext({ sampleRate: targetSampleRate });
+    const discard = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      void ctx.close();
     };
+    try {
+      await ctx.audioWorklet.addModule(WORKLET_URL);
+    } catch (err) {
+      discard();
+      throw err;
+    }
+    // stop() or another start() ran while the microphone was opening.
+    if (generation !== this.generation) {
+      discard();
+      return;
+    }
 
-    source.connect(processor);
-    processor.connect(silentSink);
-    silentSink.connect(ctx.destination);
-
+    const worklet = new AudioWorkletNode(ctx, 'mic-capture', { numberOfOutputs: 0 });
+    worklet.port.onmessage = (event: MessageEvent<{ pcm: ArrayBuffer; level: number }>) => {
+      if (generation !== this.generation) return;
+      onLevel?.(Math.min(1, event.data.level * 10));
+      onChunk(uint8ToBase64(new Uint8Array(event.data.pcm)), targetSampleRate);
+    };
+    ctx.createMediaStreamSource(stream).connect(worklet);
+    stream.getAudioTracks()[0]?.addEventListener('ended', () => {
+      if (generation === this.generation) onEnded?.();
+    });
     this.stream = stream;
     this.ctx = ctx;
-    this.source = source;
-    this.processor = processor;
-    this.silentSink = silentSink;
-    this.active = true;
   }
 
   stop(): void {
-    this.active = false;
-    try {
-      this.processor?.disconnect();
-      this.silentSink?.disconnect();
-      this.source?.disconnect();
-      this.stream?.getTracks().forEach((t) => t.stop());
-      if (this.ctx && this.ctx.state !== 'closed') {
-        void this.ctx.close();
-      }
-    } catch {
-      // ignore cleanup errors
-    }
-    this.processor = null;
-    this.silentSink = null;
-    this.source = null;
+    this.generation++;
+    this.stream?.getTracks().forEach((t) => t.stop());
+    if (this.ctx && this.ctx.state !== 'closed') void this.ctx.close();
     this.stream = null;
     this.ctx = null;
   }

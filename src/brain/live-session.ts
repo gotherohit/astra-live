@@ -1,5 +1,8 @@
+import { isModelGone, modelList } from '../config/model-list';
 import type { ScreenCaptureService } from '../capture/screen';
 import type { ResolvedCredentials } from '../config/astra-creds';
+import { acknowledges, closesDrawing, isQuestion, parseApproval } from './replies';
+import { UiMap } from '../driver/ui-map';
 import type { Win32Driver } from '../driver/win32';
 import type { OverlayBridge } from '../main/overlay-bridge';
 import type { TranscriptStore } from '../sessions/transcript-store';
@@ -7,10 +10,14 @@ import { scrubSecrets } from '../shared/sanitize';
 import type {
   ActivityStepStatus,
   BrainMode,
+  AskMode,
   OrbState,
   RealtimeProvider,
   ScreenFrame
 } from '../shared/types';
+import { findEarlyAction } from './early-start';
+import { pickImageService } from './create-image';
+import { AskPolicy } from './ask-policy';
 import { ActionExecutor } from './executor';
 import { GeminiLiveClient } from './gemini-live';
 import { VisualGrounder } from './grounder';
@@ -50,6 +57,29 @@ function getBrainDisplayName(mode: BrainMode): string {
   }
 }
 
+/** The live service withdrew the call and expects no answer to it. */
+const CANCELLED = 'cancelled by the live service';
+const LEAD_IN = /^(?:(?:and|now|then|so|okay|ok|please|hey|astra|can you|could you|would you)[\s,]+)*/i;
+/** Begins with something to do; remarks to other people in the room mostly do not. */
+const REQUEST = new RegExp(
+  LEAD_IN.source +
+    '(?:explain|teach|point|highlight|mark|circle|open|launch|start|close|draw|paint|write|type|click|press|select|choose|search|find|look up|go to|switch|show|play|pause|scroll|create|make|add|copy|paste|fill|book|save|download|minimi[sz]e|maximi[sz]e|move|read|summari[sz]e|compare)\\b.*\\S',
+  'i'
+);
+/** Nobody reads a card and answers it faster; such words were about something else. */
+const CARD_READ_MS = 700;
+/** Silence after which spoken pieces count as the whole reply. */
+const REPLY_PAUSE_MS = 700;
+const ANSWER_PAUSE_MS = 1500;
+/** Speaking even one word, and the pause that ends it, takes longer. */
+const ECHO_MS = 1200;
+const STOP_WORDS = /^\s*(?:stop|cancel|abort|never\s*mind)[.!\s]*$/i;
+
+/** Long enough to read: about 16 letters a second. */
+function readingTime(text: string): number {
+  return Math.max(2800, Math.min(9000, 1500 + text.length * 60));
+}
+
 function isQuotaError(text: string): boolean {
   return /quota|resource_exhausted|429|1008|rate.?limit|billing/i.test(text);
 }
@@ -59,6 +89,8 @@ export interface LiveSessionDeps {
   capture: ScreenCaptureService;
   overlay: OverlayBridge;
   transcripts?: TranscriptStore;
+  /** File name of the local speech model in use; empty when unknown. */
+  whisperModel?: () => string;
   onStateChange: (state: OrbState, statusText: string, subStatusText?: string) => void;
   onActivityUpdate?: (id: string, label: string, status: ActivityStepStatus) => void;
   onAudioOutput: (pcm16Base64: string, sampleRate: number) => void;
@@ -75,6 +107,8 @@ export interface LiveSessionDeps {
 export class LiveSessionManager {
   private readonly deps: LiveSessionDeps;
   private readonly guard = new SafetyGuard();
+  private readonly policy = new AskPolicy();
+  private readonly uiMap = new UiMap();
   private readonly executor: ActionExecutor;
   private readonly planner: TaskPlanner;
 
@@ -85,40 +119,53 @@ export class LiveSessionManager {
   private creds: ResolvedCredentials | null = null;
   private brainMode: BrainMode = 'gemini-vision';
   private unsubscribeFrame: (() => void) | null = null;
-  private referenceBitmap: Uint8Array | null = null;
-  private referenceDisplay: ScreenFrame['display'] | null = null;
-  private activeAbort: AbortController | null = null;
-  private activeCallId: string | null = null;
+  /** Actions of the live model that are running or waiting, in the order it asked for them. */
+  private readonly liveCalls = new Map<string, AbortController>();
+  private liveQueue: Promise<void> = Promise.resolve();
+  /** Waiting actions that were planned before an earlier one failed. */
+  private readonly outdated = new Set<string>();
+  private actedThisTurn = false;
+  /** One early action per spoken request. */
+  private earlyUsed = false;
   private voiceRepliesEnabled = false;
   private textBuffer = '';
+  /** Words heard since the open card appeared. */
+  private replyWords = '';
+  private replyTo: string | null = null;
+  private replyTimer: NodeJS.Timeout | null = null;
+  private repliedAt = 0;
+  private askedToCloseAt = 0;
+  private heardBuffer = '';
   private lastSpokenNorm = '';
   private lastSpokenAt = 0;
+  /** Nothing was heard, and the live model began a new turn, since it last handed something over. */
+  private echoing = false;
 
   constructor(deps: LiveSessionDeps) {
     this.deps = deps;
+    modelList.onSwitch = (from, to) =>
+      deps.overlay.showCaption({ text: `${from} is no longer available, so I’m using ${to}`, tone: 'info', ttlMs: 7000 });
     this.executor = new ActionExecutor({
       driver: deps.driver,
       capture: deps.capture,
       overlay: deps.overlay,
       guard: this.guard,
-      getReferenceBitmap: () => this.referenceBitmap,
-      setReferenceBitmap: (bm, display) => {
-        this.referenceBitmap = bm;
-        if (display) this.referenceDisplay = display;
-      },
-      getReferenceDisplay: () => this.referenceDisplay,
+      policy: this.policy,
+      uiMap: this.uiMap,
+      hasNewWords: () => this.planner.hasNewWords(),
       // Skip redundant extra VisualGrounder REST call when a dedicated Smart Vision Brain is active
       getGrounder: () => (this.brainMode === 'direct' ? this.grounder : null),
-      getCachedControls: () => this.planner.getCachedControls(),
+      getImageService: () => pickImageService(this.creds),
       onStateChange: deps.onStateChange
     });
 
     this.planner = new TaskPlanner({
       capture: deps.capture,
       executor: this.executor,
-      setReferenceState: (bm, display) => {
-        this.referenceBitmap = bm;
-        this.referenceDisplay = display;
+      uiMap: this.uiMap,
+      onFirstAction: (ms) => {
+        console.log(`[Timing] Request to first action: ${ms} ms`);
+        this.deps.transcripts?.appendEntry({ role: 'system', text: `First action after ${ms} ms` });
       },
       onStatus: (text) => {
         this.deps.overlay.showCaption({ text, tone: 'info', ttlMs: 2600 });
@@ -154,7 +201,7 @@ export class LiveSessionManager {
   setBrainMode(mode: BrainMode, creds: ResolvedCredentials): void {
     this.brainMode = mode;
     this.creds = creds;
-    this.planner.prewarm(mode);
+    this.planner.prewarm(mode, creds);
   }
 
   setVoiceRepliesEnabled(enabled: boolean): void {
@@ -172,9 +219,7 @@ export class LiveSessionManager {
 
   abortCurrentAction(): void {
     this.planner.stop();
-    if (this.activeAbort && !this.activeAbort.signal.aborted) {
-      this.activeAbort.abort();
-    }
+    for (const controller of this.liveCalls.values()) controller.abort();
     this.stopSpeaking();
   }
 
@@ -189,7 +234,11 @@ export class LiveSessionManager {
     this.brainMode = brainMode;
     this.voiceRepliesEnabled = voiceRepliesEnabled;
     this.guard.resetLoopTracker();
+    this.uiMap.startTask();
+    this.executor.reset();
     this.textBuffer = '';
+    this.heardBuffer = '';
+    this.warmUp();
 
     // Local Whisper Streaming WebSocket Ear (continuous PCM16 over ws://)
     if (provider === 'whisper-ws') {
@@ -197,7 +246,7 @@ export class LiveSessionManager {
         brainMode === 'direct' ? 'chatgpt-sub' : brainMode;
       this.brainMode = effectiveBrain;
       this.grounder = null;
-      this.planner.prewarm(effectiveBrain);
+      this.planner.prewarm(effectiveBrain, creds);
       const brainLabel = getBrainDisplayName(effectiveBrain);
 
       this.wsEar = new WhisperWsEarSession({
@@ -211,16 +260,7 @@ export class LiveSessionManager {
             ttlMs: 2600
           });
         },
-        onPartial: (partial) => {
-          if (!this.planner.isRunning()) {
-            this.deps.onStateChange('listening', partial.slice(-56));
-          }
-          this.deps.overlay.showCaption({
-            text: `🎙 ${partial.slice(-100)}`,
-            tone: 'info',
-            ttlMs: 1800
-          });
-        },
+        ...this.earEvents(),
         onTranscript: (text) => {
           this.handleSttTranscript(text, 'Whisper WS', effectiveBrain, creds);
         },
@@ -256,7 +296,7 @@ export class LiveSessionManager {
         brainMode === 'direct' ? 'chatgpt-sub' : brainMode;
       this.brainMode = effectiveBrain;
       this.grounder = null;
-      this.planner.prewarm(effectiveBrain);
+      this.planner.prewarm(effectiveBrain, creds);
 
       const backend =
         provider === 'whisper-local'
@@ -277,13 +317,10 @@ export class LiveSessionManager {
       this.sttEar = new SttEarSession({
         backend,
         whisperServerUrl: creds.whisperServerUrl,
+        whisperModel: this.deps.whisperModel,
         groqApiKey: creds.groqApiKey,
         openaiApiKey: creds.openaiApiKey,
-        onStatus: (statusText) => {
-          if (!this.planner.isRunning()) {
-            this.deps.onStateChange('listening', statusText);
-          }
-        },
+        ...this.earEvents(),
         onTranscript: (text) => {
           this.handleSttTranscript(text, earLabel, effectiveBrain, creds);
         },
@@ -322,9 +359,72 @@ export class LiveSessionManager {
 
     const earMode = brainMode !== 'direct';
     this.grounder = creds.geminiApiKey ? new VisualGrounder(creds.geminiApiKey) : null;
-    this.planner.prewarm(brainMode);
+    this.planner.prewarm(brainMode, creds);
 
-    const callbacks = {
+    const callbacks = this.liveCallbacks(provider, brainMode);
+
+    this.deps.onStateChange('listening', `Connecting to ${provider}…`);
+    const chosen = provider === 'gemini' ? creds.geminiModel : creds.openaiModel;
+    this.client = await modelList.use(
+      provider === 'gemini' ? 'gemini-live' : 'openai-realtime',
+      apiKey,
+      async (model) => {
+        // A model that is gone closes the connection: the next one is tried before anyone hears of it.
+        const early: Array<() => void> = [];
+        let open = false;
+        const later = <T extends unknown[]>(tell: (...args: T) => void) => (...args: T) => {
+          if (open) tell(...args);
+          else early.push(() => tell(...args));
+        };
+        const options = {
+          apiKey,
+          model,
+          voiceRepliesEnabled,
+          earMode,
+          callbacks: {
+            ...callbacks,
+            onConnected: () => {
+              open = true;
+              callbacks.onConnected();
+            },
+            onError: later(callbacks.onError),
+            onDisconnected: later(callbacks.onDisconnected)
+          }
+        };
+        const client = provider === 'gemini' ? new GeminiLiveClient(options) : new OpenAIRealtimeClient(options);
+        this.client = client;
+        try {
+          await client.connect();
+        } catch (error) {
+          if (!isModelGone(error)) early.forEach((tell) => tell());
+          throw error;
+        }
+        return client;
+      },
+      chosen === 'auto' ? undefined : chosen
+    );
+
+    // Only stream 1 fps frames to the Realtime WebSocket in Direct mode.
+    // In Ear+Brain mode, TaskPlanner captures crisp on-demand frames + UIA maps per step.
+    if (!earMode) {
+      try {
+        const initial = await this.deps.capture.captureNow();
+        this.executor.setSeen(initial.bitmap, initial.frame.display, initial.live);
+        this.client.sendScreenFrame(initial.frame);
+      } catch {
+        // ignore initial frame error
+      }
+
+      this.unsubscribeFrame = this.deps.capture.onFrame((frame, bitmap, live) => {
+        if (this.liveCalls.size > 0) return;
+        this.executor.setSeen(bitmap, frame.display, live);
+        this.client?.sendScreenFrame(frame);
+      });
+    }
+  }
+
+  private liveCallbacks(provider: RealtimeProvider = 'gemini', brainMode: BrainMode = 'direct') {
+    return {
       onConnected: () => {
         this.deps.transcripts?.startSession(provider);
         const brainLabel = getBrainDisplayName(brainMode);
@@ -359,12 +459,34 @@ export class LiveSessionManager {
           ttlMs: 4500
         });
       },
+      onInputTranscript: (text: string) => {
+        if (!this.heardBuffer) {
+          this.warmUp();
+          this.earlyUsed = false;
+        }
+        this.heardBuffer += text;
+        this.echoing = false;
+        this.showHearing(this.heardBuffer);
+        this.dropQuestion();
+        this.collectReply(text);
+        // The live model reacts a moment later; "stop" must not wait for it.
+        if (STOP_WORDS.test(this.heardBuffer) && (this.planner.isRunning() || this.liveCalls.size > 0)) {
+          this.abortCurrentAction();
+          this.deps.overlay.showCaption({ text: 'Stopped', tone: 'paused', ttlMs: 1800 });
+          return;
+        }
+        this.startEarly(this.heardBuffer);
+      },
       onToolCall: (call: ToolCallRequest) => {
+        this.actedThisTurn = true;
+        this.takeReply();
+        this.flushHeard();
         void this.handleToolCall(call);
       },
       onToolCallCancelled: (callIds: string[]) => {
-        if (this.activeCallId && callIds.includes(this.activeCallId)) {
-          this.abortCurrentAction();
+        const affected = callIds.filter((id) => this.liveCalls.has(id));
+        for (const id of affected) this.liveCalls.get(id)?.abort(CANCELLED);
+        if (affected.length > 0) {
           this.deps.overlay.showCaption({
             text: 'Pivoting to your new instruction…',
             tone: 'info',
@@ -373,13 +495,9 @@ export class LiveSessionManager {
         }
       },
       onInterrupted: () => {
-        // Barge-in: stop speaking immediately; if running direct tool call abort it.
-        // In earMode, keep TaskPlanner alive until the ear emits steer_task/stop_task.
+        // The user is talking again. An action in progress is finished: what they say
+        // may well add to it, and "stop" is recognised above.
         this.stopSpeaking();
-        if (this.brainMode === 'direct') {
-          this.abortCurrentAction();
-          this.deps.onStateChange('listening', 'Listening…');
-        }
       },
       onAudioOutput: (pcm16Base64: string, sampleRate: number) => {
         if (!this.voiceRepliesEnabled) return;
@@ -389,65 +507,37 @@ export class LiveSessionManager {
       onTextOutput: (text: string) => {
         this.textBuffer += text;
         const clean = this.textBuffer.trim();
-        if (clean.length > 0 && !this.planner.isRunning()) {
+        // Right after a card was answered, the model only comments on it.
+        if (clean.length > 0 && !this.planner.isRunning() && !this.justReplied()) {
           this.deps.overlay.showCaption({
             text: clean.slice(-110),
             tone: 'info',
-            ttlMs: 2600
+            ttlMs: readingTime(clean.slice(-110))
           });
         }
       },
       onTurnComplete: () => {
+        this.echoing = true;
+        this.takeReply();
+        const ignored = this.actedThisTurn || this.textBuffer.trim() ? '' : this.heardBuffer.trim();
+        this.actedThisTurn = false;
+        const onlyMode = this.flushHeard();
+        if (ignored && !onlyMode) this.rescue(ignored);
         const flushed = this.textBuffer.trim();
         if (flushed) {
           this.deps.transcripts?.appendEntry({ role: 'assistant', text: flushed });
         }
         this.textBuffer = '';
         this.deps.onSpeakingChange(false);
-        if (this.isConnected() && !this.activeCallId && !this.planner.isRunning()) {
+        if (flushed && isQuestion(flushed) && !this.planner.isRunning() && !this.deps.overlay.openCard() && !this.justReplied()) {
+          this.askInPassing(flushed);
+          return;
+        }
+        if (this.isConnected() && this.liveCalls.size === 0 && !this.planner.isRunning()) {
           this.deps.onStateChange('listening', 'Listening…');
         }
       }
     };
-
-    this.client =
-      provider === 'gemini'
-        ? new GeminiLiveClient({
-            apiKey,
-            model: creds.geminiModel,
-            voiceRepliesEnabled,
-            earMode,
-            callbacks
-          })
-        : new OpenAIRealtimeClient({
-            apiKey,
-            model: creds.openaiModel,
-            voiceRepliesEnabled,
-            earMode,
-            callbacks
-          });
-
-    this.deps.onStateChange('listening', `Connecting to ${provider}…`);
-    await this.client.connect();
-
-    // Only stream 1 fps frames to the Realtime WebSocket in Direct mode.
-    // In Ear+Brain mode, TaskPlanner captures crisp on-demand frames + UIA maps per step.
-    if (!earMode) {
-      try {
-        const initial = await this.deps.capture.captureNow();
-        this.referenceBitmap = initial.bitmap;
-        this.referenceDisplay = initial.frame.display;
-        this.client.sendScreenFrame(initial.frame);
-      } catch {
-        // ignore initial frame error
-      }
-
-      this.unsubscribeFrame = this.deps.capture.onFrame((frame: ScreenFrame) => {
-        if (this.activeCallId) return;
-        this.referenceDisplay = frame.display;
-        this.client?.sendScreenFrame(frame);
-      });
-    }
   }
 
   sendAudioChunk(pcm16Base64: string): void {
@@ -466,6 +556,28 @@ export class LiveSessionManager {
    * Executes a typed instruction directly on the Smart Vision Brain (even if voice is idle)
    * or sends it to the Direct Live WebSocket.
    */
+  setAskMode(mode: AskMode): void {
+    this.policy.setSetting(mode);
+  }
+
+  /** The user's own words. True when they only changed how often to ask. */
+  private heardUser(text: string): boolean {
+    const running = this.planner.isRunning() || this.liveCalls.size > 0;
+    const command = this.policy.hear(text, running);
+    if (!command) return false;
+    const names = {
+      careful: 'Careful: I ask before every change',
+      balanced: 'Balanced: I ask before anything hard to undo',
+      handsfree: 'Hands-free: I still ask before payments, passwords and system changes'
+    };
+    this.deps.overlay.showCaption({
+      text: `${names[command.mode]} (${command.whole && !running ? 'next task' : 'this task'})`,
+      tone: 'info',
+      ttlMs: 3600
+    });
+    return command.whole;
+  }
+
   async runTextInstruction(text: string, brainMode: BrainMode, creds: ResolvedCredentials): Promise<void> {
     const trimmed = text.trim();
     if (!trimmed) return;
@@ -474,10 +586,9 @@ export class LiveSessionManager {
     this.grounder = creds.geminiApiKey ? new VisualGrounder(creds.geminiApiKey) : null;
     this.deps.transcripts?.appendEntry({ role: 'user', text: trimmed });
 
-    if (this.deps.overlay.hasPendingClarification()) {
-      this.deps.overlay.resolvePendingClarification(trimmed);
-      return;
-    }
+    this.dropQuestion();
+    if (this.answerFrom(trimmed)) return;
+    if (this.heardUser(trimmed)) return;
 
     if (brainMode !== 'direct') {
       await this.launchBrainTask(trimmed, brainMode, creds);
@@ -486,11 +597,15 @@ export class LiveSessionManager {
 
     if (this.client?.isConnected()) {
       this.deps.onStateChange('thinking', 'Thinking…', trimmed.slice(0, 64));
+      this.executor.newRequest();
       this.client.sendTextMessage(trimmed);
     }
   }
 
   stop(): void {
+    if (this.replyTimer) clearTimeout(this.replyTimer);
+    this.replyTimer = null;
+    this.deps.overlay.showQuestion(null);
     this.abortCurrentAction();
     this.cleanupFrameSub();
     if (this.wsEar) {
@@ -507,7 +622,181 @@ export class LiveSessionManager {
       this.client.disconnect();
       this.client = null;
     }
-    this.referenceBitmap = null;
+    this.deps.capture.sleep();
+  }
+
+  /** Before a request ends: opens the screen stream, and asks the app in front for its controls. */
+  private warmUp(): void {
+    this.deps.capture.wake();
+    // Browsers only start describing their page after someone has asked once.
+    if (!this.planner.isRunning()) void this.executor.warmControls().catch(() => {});
+  }
+
+  /** Feedback shared by every ear that recognises speech itself. */
+  private earEvents() {
+    return {
+      onStatus: () => {},
+      onSpeechStart: () => {
+        this.earlyUsed = false;
+        this.warmUp();
+        if (!this.planner.isRunning()) this.deps.onStateChange('listening', 'Hearing you…');
+      },
+      onPartial: (text: string) => {
+        this.showHearing(text);
+        this.startEarly(text);
+      },
+      onUnheard: () => {
+        this.deps.overlay.showCaption({
+          text: 'Didn’t catch that — please say it again',
+          tone: 'info',
+          ttlMs: 2400
+        });
+        if (!this.planner.isRunning()) this.deps.onStateChange('listening', 'Listening…');
+      },
+      onDeadMic: () => {
+        this.deps.overlay.showCaption({
+          text: 'No sound from the microphone — is it muted, or is another one selected?',
+          tone: 'warning',
+          ttlMs: 6000
+        });
+      }
+    };
+  }
+
+  /** Begins what is already certain and harmless while the user is still talking. */
+  private startEarly(text: string): void {
+    const { overlay } = this.deps;
+    if (this.earlyUsed || this.liveCalls.size > 0) return;
+    if (overlay.hasPendingApproval() || overlay.hasPendingClarification()) return;
+    const call = findEarlyAction(text);
+    if (!call || !this.planner.startEarly(call)) return;
+    this.earlyUsed = true;
+    console.log(`[Early] ${call.name} while the user is still speaking`);
+  }
+
+  /** The careful brain behind the live model uses the same provider and key. */
+  private taskBrain(): Exclude<BrainMode, 'direct'> {
+    if (this.brainMode !== 'direct') return this.brainMode;
+    return this.client?.provider === 'openai' ? 'openai-api' : 'gemini-vision';
+  }
+
+  private showHearing(text: string): void {
+    if (!this.planner.isRunning()) this.deps.onStateChange('listening', text.trim().slice(-56));
+    this.deps.overlay.showCaption({ text: `🎙 ${text.trim().slice(-100)}`, tone: 'info', ttlMs: 1800 });
+  }
+
+  /** The live model heard a request and neither acted nor answered: the brain takes it. */
+  private rescue(heard: string): void {
+    const { overlay } = this.deps;
+    if (!this.creds || !REQUEST.test(heard) || this.planner.isRunning() || this.liveCalls.size > 0) return;
+    if (overlay.hasPendingApproval() || overlay.hasPendingClarification()) return;
+    console.log(`[Live] No reaction to "${heard}"; giving it to the ${this.taskBrain()} brain`);
+    void this.launchBrainTask(heard.replace(LEAD_IN, ''), this.taskBrain(), this.creds);
+  }
+
+  /** True when the words were only about how often to ask. */
+  private flushHeard(): boolean {
+    const text = this.heardBuffer.trim();
+    this.heardBuffer = '';
+    if (!text) return false;
+    this.deps.transcripts?.appendEntry({ role: 'user', text });
+    this.executor.newRequest();
+    return !STOP_WORDS.test(text) && this.heardUser(text);
+  }
+
+  /** A question without a card: it stays until the user speaks, types or closes it. */
+  private askInPassing(question: string): void {
+    this.deps.overlay.showQuestion(question.slice(-240));
+    this.deps.onStateChange('waiting_approval', 'Astra Live is asking you', question.slice(0, 64));
+  }
+
+  private dropQuestion(): void {
+    if (!this.deps.overlay.hasQuestion()) return;
+    this.deps.overlay.showQuestion(null);
+    this.questionClosed();
+  }
+
+  questionClosed(): void {
+    if (this.planner.isRunning() || this.deps.overlay.openCard()) return;
+    this.deps.onStateChange(this.isConnected() ? 'listening' : 'idle', this.isConnected() ? 'Listening…' : 'Ready');
+  }
+
+  private justReplied(): boolean {
+    return Date.now() - this.repliedAt < 4000;
+  }
+
+  /** A live model reports speech in pieces. A short pause after them ends the reply. */
+  private collectReply(piece: string): void {
+    const { overlay } = this.deps;
+    const card = overlay.openCard();
+    if (!card && !overlay.hasDrawing()) return;
+    if (card) {
+      if (card.id !== this.replyTo) {
+        this.replyTo = card.id;
+        this.replyWords = '';
+      }
+      if (Date.now() - card.since < CARD_READ_MS) return;
+      this.replyWords += piece;
+    } else {
+      this.replyTo = null;
+      this.replyWords = this.heardBuffer;
+    }
+    if (this.replyTimer) clearTimeout(this.replyTimer);
+    const pause = overlay.hasPendingClarification() ? ANSWER_PAUSE_MS : REPLY_PAUSE_MS;
+    this.replyTimer = setTimeout(() => this.takeReply(), pause);
+  }
+
+  private takeReply(): void {
+    if (!this.replyTimer) return;
+    clearTimeout(this.replyTimer);
+    this.replyTimer = null;
+    const words = this.replyWords.trim();
+    this.replyWords = '';
+    // A card that closed in the meantime took its answer with it.
+    if (!words || (this.replyTo && this.deps.overlay.openCard()?.id !== this.replyTo)) return;
+    if (!this.answerFrom(words)) return;
+    this.repliedAt = Date.now();
+    this.heardBuffer = '';
+    this.deps.transcripts?.appendEntry({ role: 'user', text: words });
+  }
+
+  /** Uses the user's own words on the card or drawing that is open. True when they were only that. */
+  private answerFrom(words: string): boolean {
+    const { overlay } = this.deps;
+    if (overlay.hasPendingApproval()) {
+      const reply = parseApproval(words);
+      if (reply === null) {
+        overlay.showCaption({ text: 'Say “yes” or “no”, or use the card', tone: 'info', ttlMs: 2600 });
+        return true;
+      }
+      console.log(`[Approval] ${reply} in the user's words: "${words}"`);
+      const approved = reply === 'yes' || reply === 'yes-for-task';
+      overlay.resolvePendingApproval(approved, reply === 'yes-for-task');
+      if (approved) overlay.showCaption({ text: 'Approved', tone: 'success', ttlMs: 1600 });
+      // "No, change it to Monday": the rest is a new request.
+      return reply !== 'no-and-more';
+    }
+    if (overlay.hasPendingClarification()) {
+      const cancelled = /^(cancel|stop|never\s*mind|dismiss)[.!?\s]*$/i.test(words);
+      if (!cancelled) this.policy.hear(words, true);
+      overlay.resolvePendingClarification(cancelled ? null : words);
+      if (!cancelled) overlay.showCaption({ text: `Answered: "${words.slice(0, 80)}"`, tone: 'info', ttlMs: 2000 });
+      return true;
+    }
+    if (!overlay.hasDrawing()) return false;
+    const asked = Date.now() - this.askedToCloseAt < 15000;
+    this.askedToCloseAt = 0;
+    const answer = asked ? parseApproval(words) : null;
+    if (closesDrawing(words) || answer === 'yes' || answer === 'yes-for-task') {
+      overlay.clearDrawing();
+      return true;
+    }
+    if (asked) overlay.askToCloseDrawing(false);
+    if (answer === 'no' || (asked && /^\s*(?:no[,\s]+)?(?:keep|leave)\b/i.test(words))) return true;
+    if (!acknowledges(words)) return false;
+    this.askedToCloseAt = Date.now();
+    overlay.askToCloseDrawing(true);
+    return true;
   }
 
   private handleSttTranscript(
@@ -520,35 +809,8 @@ export class LiveSessionManager {
     if (!clean) return;
     this.deps.transcripts?.appendEntry({ role: 'user', text: clean });
 
-    // If an approval card is waiting, allow spoken "yes/approve" or "no/deny"
-    if (this.deps.overlay.hasPendingApproval()) {
-      if (/^(yes|yeah|yep|approve|approved|confirm|ok|okay|go ahead|proceed)[.!?\s]*$/i.test(clean)) {
-        console.log(`[Approval] Approved by voice: "${clean}"`);
-        this.deps.overlay.resolvePendingApproval(true);
-        return;
-      }
-      if (/^(no|nope|deny|denied|cancel|stop|reject)[.!?\s]*$/i.test(clean)) {
-        console.log(`[Approval] Denied by voice: "${clean}"`);
-        this.deps.overlay.resolvePendingApproval(false);
-        return;
-      }
-    }
-
-    // If a persistent clarification prompt (e.g. booking dates) is waiting on screen,
-    // let the user answer it hands-free by speaking!
-    if (this.deps.overlay.hasPendingClarification()) {
-      const isCancel = /^(cancel|stop|never\s*mind|dismiss)[.!?\s]*$/i.test(clean);
-      console.log(`[Clarification] Resolved by voice: "${isCancel ? '<cancelled>' : clean}"`);
-      this.deps.overlay.resolvePendingClarification(isCancel ? null : clean);
-      if (!isCancel) {
-        this.deps.overlay.showCaption({
-          text: `Answered: "${clean.slice(0, 80)}"`,
-          tone: 'info',
-          ttlMs: 2000
-        });
-      }
-      return;
-    }
+    this.dropQuestion();
+    if (this.answerFrom(clean)) return;
 
     if (/^(stop|cancel|abort|pause|never\s*mind)[.!?\s]*$/i.test(clean)) {
       this.planner.stop();
@@ -557,15 +819,7 @@ export class LiveSessionManager {
       return;
     }
 
-    // Deduplicate identical repeated voice transcripts within 4 seconds (e.g. "Open, Chrome." / "Open Chrome.")
-    const norm = clean.toLowerCase().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim();
-    const now = Date.now();
-    if (norm && norm === this.lastSpokenNorm && now - this.lastSpokenAt < 4000) {
-      return;
-    }
-    this.lastSpokenNorm = norm;
-    this.lastSpokenAt = now;
-
+    if (this.heardUser(clean)) return;
     this.deps.overlay.showCaption({
       text: `Heard: "${clean.slice(0, 90)}"`,
       tone: 'info',
@@ -577,6 +831,7 @@ export class LiveSessionManager {
   dispose(): void {
     this.stop();
     this.planner.dispose();
+    this.uiMap.dispose();
   }
 
   private cleanupFrameSub(): void {
@@ -589,37 +844,40 @@ export class LiveSessionManager {
   private async launchBrainTask(
     goal: string,
     mode: Exclude<BrainMode, 'direct'>,
-    creds: ResolvedCredentials
+    creds: ResolvedCredentials,
+    continues = false
   ): Promise<void> {
+    const task = this.policy.currentTask();
+    let added = false;
     this.deps.onStateChange('acting', goal.slice(0, 52), `Brain: ${mode}`);
     try {
       const summary = await this.planner.runTask(goal, mode, creds);
+      if (summary === null) {
+        added = true;
+        this.deps.overlay.showCaption({ text: `Added: “${goal.slice(0, 80)}”`, tone: 'acting', ttlMs: 2200 });
+        return;
+      }
       this.deps.transcripts?.appendEntry({ role: 'assistant', text: summary });
       if (summary && summary !== 'Aborted' && summary !== 'Interrupted by user') {
-        const looksLikeQuestion =
-          summary.trim().endsWith('?') ||
-          /\b(which date|what date|travel date|check[- ]?in|please specify|please confirm|let me know|could you confirm|did you mean)\b/i.test(
-            summary
-          );
-
-        if (looksLikeQuestion) {
+        if (isQuestion(summary)) {
           this.deps.onStateChange('waiting_approval', 'Waiting for your reply…', summary.slice(0, 64));
           const reply = await this.deps.overlay.requestClarification({
             id: `followup-${Date.now()}`,
-            title: 'Astra needs your input',
+            title: 'Astra Live needs your input',
             message: summary,
             placeholder: 'Type or speak your answer…'
           });
           if (reply.text && reply.text.trim()) {
+            this.policy.hear(reply.text, true);
             const followUp = `Continuing task "${goal}". You asked: "${summary}". User replied: "${reply.text.trim()}"`;
-            await this.launchBrainTask(followUp, mode, creds);
+            await this.launchBrainTask(followUp, mode, creds, true);
             return;
           }
           this.deps.onStateChange(this.isConnected() ? 'listening' : 'idle', 'Listening…');
           return;
         }
 
-        this.deps.overlay.showCaption({ text: summary.slice(0, 110), tone: 'success', ttlMs: 2800 });
+        this.deps.overlay.showCaption({ text: summary.slice(0, 110), tone: 'success', ttlMs: readingTime(summary.slice(0, 110)) });
         this.deps.onStateChange(
           this.isConnected() ? 'listening' : 'completed',
           this.isConnected() ? 'Listening…' : 'Done',
@@ -633,6 +891,9 @@ export class LiveSessionManager {
       console.error('[TaskPlanner] Error:', msg);
       this.deps.overlay.showCaption({ text: msg.slice(0, 120), tone: 'warning', ttlMs: 4200 });
       this.deps.onStateChange(this.isConnected() ? 'listening' : 'idle', 'Error', msg.slice(0, 64));
+    } finally {
+      // Words added to a running task belong to it: the task that is running ends it.
+      if (!added && !continues) this.policy.endTask(task);
     }
   }
 
@@ -646,7 +907,7 @@ export class LiveSessionManager {
             ? call.args.instruction
             : '';
 
-      if (!goal.trim() || !this.creds || this.brainMode === 'direct') {
+      if (!goal.trim() || !this.creds) {
         this.client?.sendToolResult({
           callId: call.callId,
           name: call.name,
@@ -656,23 +917,68 @@ export class LiveSessionManager {
         return;
       }
 
-      if (this.deps.overlay.hasPendingClarification()) {
-        this.deps.overlay.resolvePendingClarification(goal.trim());
+      if (this.justReplied()) {
         this.client?.sendToolResult({
           callId: call.callId,
           name: call.name,
           ok: true,
+          quiet: true,
+          message: 'Nothing to do: the user was answering a card or closing the drawing, and that is done.'
+        });
+        return;
+      }
+
+      if (this.deps.overlay.hasPendingClarification()) {
+        this.deps.overlay.resolvePendingClarification(goal.trim());
+        this.lastSpokenAt = Date.now();
+        this.client?.sendToolResult({
+          callId: call.callId,
+          name: call.name,
+          ok: true,
+          quiet: true,
           message: `Passed user reply "${goal.trim()}" to active prompt.`
         });
         return;
       }
 
-      if (call.name === 'steer_task') {
-        this.deps.overlay.showCaption({
-          text: `Pivoting: ${goal.slice(0, 80)}`,
-          tone: 'acting',
-          ttlMs: 2200
+      if (this.deps.overlay.hasPendingApproval()) {
+        this.client?.sendToolResult({
+          callId: call.callId,
+          name: call.name,
+          ok: false,
+          message: 'An approval card is open. Only the user can answer it, on the card.'
         });
+        return;
+      }
+
+      // Nobody can say something new this soon: the model is reacting to our own answer.
+      if (this.echoing && Date.now() - this.lastSpokenAt < ECHO_MS) {
+        console.log(`[Live] Ignored a repeated ${call.name}`);
+        this.lastSpokenAt = Date.now();
+        this.client?.sendToolResult({
+          callId: call.callId,
+          name: call.name,
+          ok: true,
+          quiet: true,
+          message: 'Already passed on. Wait for the user to speak.'
+        });
+        return;
+      }
+      this.echoing = false;
+
+      const norm = goal.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+      const repeated = norm === this.lastSpokenNorm && Date.now() - this.lastSpokenAt < 4000;
+      this.lastSpokenNorm = norm;
+      this.lastSpokenAt = Date.now();
+      if (repeated && this.planner.isRunning()) {
+        this.client?.sendToolResult({
+          callId: call.callId,
+          name: call.name,
+          ok: true,
+          quiet: true,
+          message: 'This request is already running.'
+        });
+        return;
       }
 
       // Reply immediately to the Voice Ear so it keeps listening for further steering/stop
@@ -680,10 +986,11 @@ export class LiveSessionManager {
         callId: call.callId,
         name: call.name,
         ok: true,
-        message: `Delegated to ${this.brainMode} brain: "${goal}". Keep listening silently for user steering or stop.`
+        quiet: true,
+        message: `Delegated to ${this.taskBrain()} brain: "${goal}". Keep listening silently for user steering or stop.`
       });
 
-      void this.launchBrainTask(goal, this.brainMode, this.creds);
+      void this.launchBrainTask(goal, this.taskBrain(), this.creds);
       return;
     }
 
@@ -695,50 +1002,72 @@ export class LiveSessionManager {
         callId: call.callId,
         name: call.name,
         ok: true,
+        quiet: true,
         message: 'Stopped active desktop task.'
       });
       return;
     }
 
-    // Direct tool execution (used in 'direct' mode or for show_caption / stop_session)
-    if (this.activeAbort && !this.activeAbort.signal.aborted) {
-      this.activeAbort.abort();
+    // The live model acts by itself. Calls may arrive several at a time: run them in order.
+    const controller = new AbortController();
+    this.liveCalls.set(call.callId, controller);
+    const run = this.liveQueue.then(() => this.runLiveCall(call, controller.signal));
+    this.liveQueue = run.catch(() => {}).then(() => {
+      this.liveCalls.delete(call.callId);
+      this.outdated.delete(call.callId);
+    });
+    await this.liveQueue;
+    if (this.isConnected() && this.liveCalls.size === 0 && !this.planner.isRunning()) {
+      this.deps.onStateChange('listening', 'Listening…');
     }
+  }
 
-    const abortController = new AbortController();
-    this.activeAbort = abortController;
-    this.activeCallId = call.callId;
-
-    const stepLabel =
+  private async runLiveCall(call: ToolCallRequest, signal: AbortSignal): Promise<void> {
+    if (this.planner.isRunning() && !['show_caption', 'stop_session'].includes(call.name)) {
+      this.client?.sendToolResult({
+        callId: call.callId,
+        name: call.name,
+        ok: false,
+        message: 'Not done: a task is using the screen. Use steer_task to add to it or stop_task to stop it.'
+      });
+      return;
+    }
+    if (this.outdated.has(call.callId)) {
+      this.client?.sendToolResult({
+        callId: call.callId,
+        name: call.name,
+        ok: false,
+        message: 'Not done: the action before it failed. Look at the screen first.'
+      });
+      return;
+    }
+    await this.planner.settleEarly();
+    if (signal.reason === CANCELLED) return;
+    const label =
       typeof call.args.label === 'string' && call.args.label.trim()
         ? `${call.name}: ${call.args.label.trim()}`
         : call.name;
-    this.deps.onActivityUpdate?.(call.callId, stepLabel, 'active');
-
-    try {
-      const result = await this.executor.execute(call, abortController.signal);
-      this.deps.onActivityUpdate?.(call.callId, stepLabel, result.ok ? 'done' : 'error');
-      this.deps.transcripts?.appendEntry({
-        role: 'tool',
-        toolName: call.name,
-        ok: result.ok,
-        text: result.message
-      });
-      if (result.stopSession) {
-        this.deps.transcripts?.endSession(result.message);
-        this.stop();
-        this.deps.onSessionClosed(result.message);
-        return;
-      }
-      this.client?.sendToolResult(result);
-    } finally {
-      if (this.activeCallId === call.callId) {
-        this.activeCallId = null;
-        this.activeAbort = null;
-      }
-      if (this.isConnected() && !abortController.signal.aborted && !this.planner.isRunning()) {
-        this.deps.onStateChange('listening', 'Listening…');
-      }
+    this.deps.onActivityUpdate?.(call.callId, label, 'active');
+    const result = await this.executor.execute(call, signal);
+    this.deps.onActivityUpdate?.(call.callId, label, result.ok ? 'done' : 'error');
+    if (!result.ok) {
+      for (const id of this.liveCalls.keys()) if (id !== call.callId) this.outdated.add(id);
     }
+    this.deps.transcripts?.appendEntry({
+      role: 'tool',
+      toolName: call.name,
+      ok: result.ok,
+      text: result.message
+    });
+    if (result.stopSession) {
+      this.deps.transcripts?.endSession(result.message);
+      this.stop();
+      this.deps.onSessionClosed(result.message);
+      return;
+    }
+    if (result.finished) {
+      this.deps.overlay.showCaption({ text: result.finished.slice(0, 110), tone: 'success', ttlMs: 2400 });
+    }
+    if (signal.reason !== CANCELLED) this.client?.sendToolResult(result);
   }
 }

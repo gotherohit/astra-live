@@ -1,18 +1,16 @@
 import { WebSocketServer, type WebSocket } from 'ws';
 import { SttFallbackClient } from './fallback';
-import { computePcm16Rms } from './wav';
+import { TurnListener } from './turn-listener';
 
 export interface LocalWhisperWsBridgeOptions {
-  /** Minimum RMS energy to detect speech. Default 0.015. */
-  speechRmsThreshold?: number;
-  /** Interval in ms between live partial preview transcriptions. Default 550ms. */
-  partialIntervalMs?: number;
-  /** Trailing silence in ms before committing a final utterance. Default 550ms. */
-  silenceFlushMs?: number;
-  /** Minimum total speech duration in ms to transcribe. Default 260ms. */
-  minSpeechMs?: number;
-  /** Maximum utterance duration in ms before forced flush. Default 12000ms. */
-  maxUtteranceMs?: number;
+  /** Names the recogniser should expect. */
+  vocabulary?: () => string;
+  /** File name of the model in use; empty when unknown. */
+  localModel?: () => string;
+  /** Recognises commands that need no more words. */
+  isLocalCommand?: (text: string) => boolean;
+  /** True while a few more words could already start something. */
+  wantsEarlyWords?: (text: string) => boolean;
 }
 
 function parseLocalWsUrl(wsUrl: string): { host: string; port: number; isLocal: boolean } {
@@ -35,19 +33,13 @@ function parseLocalWsUrl(wsUrl: string): { host: string; port: number; isLocal: 
  * on pause by forwarding audio to Astra Live's managed `whisper-server.exe`.
  */
 export class LocalWhisperWsBridge {
-  private readonly opts: Required<LocalWhisperWsBridgeOptions>;
+  private readonly opts: LocalWhisperWsBridgeOptions;
   private wss: WebSocketServer | null = null;
   private boundPort: number | null = null;
   private whisperServerUrl = 'http://127.0.0.1:8178/inference';
 
   constructor(opts: LocalWhisperWsBridgeOptions = {}) {
-    this.opts = {
-      speechRmsThreshold: opts.speechRmsThreshold ?? 0.008,
-      partialIntervalMs: opts.partialIntervalMs ?? 900,
-      silenceFlushMs: opts.silenceFlushMs ?? 550,
-      minSpeechMs: opts.minSpeechMs ?? 140,
-      maxUtteranceMs: opts.maxUtteranceMs ?? 12000
-    };
+    this.opts = opts;
   }
 
   isRunning(): boolean {
@@ -114,154 +106,57 @@ export class LocalWhisperWsBridge {
   }
 
   private handleConnection(socket: WebSocket): void {
-    let sampleRate = 16000;
-    let preRoll: Buffer[] = [];
-    let chunks: Buffer[] = [];
-    let totalBytes = 0;
-    let speechMs = 0;
-    let trailingSilenceMs = 0;
-    let inSpeech = false;
-    let noiseFloor = 0.004;
-    let lastPartialAt = 0;
-    let partialInFlight = false;
-    let lastPartialText = '';
-    let utteranceSeq = 0;
-
-    const resetBuffer = () => {
-      preRoll = [];
-      chunks = [];
-      totalBytes = 0;
-      speechMs = 0;
-      trailingSilenceMs = 0;
-      inSpeech = false;
-      lastPartialText = '';
-      utteranceSeq++;
-    };
-
+    const client = new SttFallbackClient({
+      backend: 'whisper-local',
+      whisperServerUrl: this.whisperServerUrl,
+      language: 'en',
+      vocabulary: this.opts.vocabulary,
+      localModel: this.opts.localModel
+    });
+    void client.warmUp().catch(() => {});
     const sendJson = (payload: Record<string, unknown>) => {
-      if (socket.readyState === 1) {
-        try {
-          socket.send(JSON.stringify(payload));
-        } catch {
-          // ignore
-        }
-      }
-    };
-
-    const transcribeSnapshot = async (pcm: Uint8Array, isFinal: boolean, seq: number) => {
-      const client = new SttFallbackClient({
-        backend: 'whisper-local',
-        whisperServerUrl: this.whisperServerUrl,
-        language: 'en'
-      });
+      if (socket.readyState !== 1) return;
       try {
-        const text = await client.transcribePcm16(pcm, sampleRate);
-        if (!text) return;
-        if (isFinal) {
-          console.log(`[WhisperWS] Final: "${text}"`);
-          sendJson({ type: 'final', text, is_final: true });
-        } else if (seq === utteranceSeq && text !== lastPartialText) {
-          lastPartialText = text;
-          sendJson({ type: 'partial', text });
-        }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        console.error(`[WhisperWS] Transcribe error:`, msg);
-        if (isFinal) {
-          sendJson({
-            type: 'error',
-            message: msg
-          });
-        }
+        socket.send(JSON.stringify(payload));
+      } catch {
+        // the client went away
       }
     };
+    const makeListener = (sampleRate: number) =>
+      new TurnListener({
+        sampleRate,
+        transcribe: (pcm, signal, glance) => client.transcribePcm16(pcm, sampleRate, signal, glance),
+        drafts: true,
+        isLocalCommand: this.opts.isLocalCommand,
+        wantsEarlyWords: this.opts.wantsEarlyWords,
+        onSpeechStart: () => sendJson({ type: 'speech_start' }),
+        onPartial: (text) => sendJson({ type: 'partial', text }),
+        onFinal: (text) => sendJson({ type: 'final', text, is_final: true }),
+        onUnheard: () => sendJson({ type: 'unheard' }),
+        onDeadMic: () => sendJson({ type: 'dead_mic' }),
+        onError: (err) => {
+          console.error('[WhisperWS] Transcribe error:', err.message);
+          sendJson({ type: 'error', message: err.message });
+        }
+      });
+    let listener = makeListener(16000);
 
     socket.on('message', (data, isBinary) => {
       if (!isBinary) {
         try {
           const msg = JSON.parse(data.toString('utf8')) as { sample_rate?: number };
           if (typeof msg.sample_rate === 'number' && msg.sample_rate >= 8000) {
-            sampleRate = msg.sample_rate;
+            listener.reset();
+            listener = makeListener(msg.sample_rate);
           }
         } catch {
           // ignore non-JSON control text
         }
         return;
       }
-
-      const pcm = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer);
-      if (pcm.byteLength === 0) return;
-
-      const chunkMs = (pcm.byteLength / 2 / sampleRate) * 1000;
-      const rms = computePcm16Rms(pcm);
-      // Adaptive noise-floor threshold: automatically rises above fan/AC/room noise
-      // so background hum never blocks trailing-silence detection or triggers phantom speech.
-      const adaptiveThreshold = Math.max(this.opts.speechRmsThreshold, noiseFloor * 2.4);
-      const isSpeech = rms >= adaptiveThreshold;
-
-      if (!inSpeech) {
-        if (!isSpeech) {
-          noiseFloor = Math.max(0.002, Math.min(0.035, noiseFloor * 0.92 + rms * 0.08));
-          preRoll.push(pcm);
-          if (preRoll.length > 3) preRoll.shift();
-          return;
-        }
-        inSpeech = true;
-        chunks = [...preRoll, pcm];
-        totalBytes = chunks.reduce((acc, b) => acc + b.byteLength, 0);
-        preRoll = [];
-        speechMs = chunkMs;
-        trailingSilenceMs = 0;
-        lastPartialAt = Date.now();
-        return;
-      }
-
-      chunks.push(pcm);
-      totalBytes += pcm.byteLength;
-
-      if (isSpeech) {
-        speechMs += chunkMs;
-        trailingSilenceMs = 0;
-      } else {
-        trailingSilenceMs += chunkMs;
-      }
-
-      const totalMs = (totalBytes / 2 / sampleRate) * 1000;
-      const shouldFlush =
-        trailingSilenceMs >= this.opts.silenceFlushMs || totalMs >= this.opts.maxUtteranceMs;
-
-      if (shouldFlush) {
-        if (speechMs >= this.opts.minSpeechMs && totalBytes > 0) {
-          const merged = Buffer.concat(chunks, totalBytes);
-          const seq = utteranceSeq;
-          resetBuffer();
-          void transcribeSnapshot(merged, true, seq);
-        } else {
-          resetBuffer();
-        }
-        return;
-      }
-
-      // Only emit live rolling partial captions on longer utterances (>= 1.3s) so short commands
-      // like "Open Chrome" never queue behind an in-flight partial on CPU whisper-server.
-      const now = Date.now();
-      if (
-        !partialInFlight &&
-        speechMs >= 1300 &&
-        now - lastPartialAt >= this.opts.partialIntervalMs
-      ) {
-        lastPartialAt = now;
-        partialInFlight = true;
-        const seq = utteranceSeq;
-        const snapshot = Buffer.concat(chunks, totalBytes);
-        void transcribeSnapshot(snapshot, false, seq).finally(() => {
-          partialInFlight = false;
-        });
-      }
+      listener.push(Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer));
     });
 
-    socket.on('close', () => {
-      resetBuffer();
-    });
+    socket.on('close', () => listener.reset());
   }
 }

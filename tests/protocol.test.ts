@@ -10,7 +10,7 @@ import {
   buildOpenAIAudioAppendMessage,
   buildOpenAIImageFrameMessage,
   buildOpenAISessionUpdateMessage,
-  buildOpenAIToolResultMessages,
+  buildOpenAIToolResultMessage,
   parseOpenAIServerMessage
 } from '../src/brain/openai-realtime';
 import type { ScreenFrame } from '../src/shared/types';
@@ -34,14 +34,14 @@ describe('Gemini Live protocol builders & parsers', () => {
     expect(setup.setup.tools[0].functionDeclarations.length).toBeGreaterThanOrEqual(8);
 
     const audio = buildGeminiAudioChunkMessage('PCM16', 16000) as {
-      realtimeInput: { mediaChunks: Array<{ mimeType: string; data: string }> };
+      realtimeInput: { audio: { mimeType: string; data: string } };
     };
-    expect(audio.realtimeInput.mediaChunks[0].mimeType).toBe('audio/pcm;rate=16000');
+    expect(audio.realtimeInput.audio.mimeType).toBe('audio/pcm;rate=16000');
 
     const img = buildGeminiImageFrameMessage(sampleFrame) as {
-      realtimeInput: { mediaChunks: Array<{ mimeType: string; data: string }> };
+      realtimeInput: { video: { mimeType: string; data: string } };
     };
-    expect(img.realtimeInput.mediaChunks[0]).toEqual({ mimeType: 'image/jpeg', data: 'AAAA' });
+    expect(img.realtimeInput.video).toEqual({ mimeType: 'image/jpeg', data: 'AAAA' });
 
     const resp = buildGeminiToolResponseMessage({
       callId: 'c1',
@@ -52,6 +52,14 @@ describe('Gemini Live protocol builders & parsers', () => {
       diffScore: 0.05
     }) as { toolResponse: { functionResponses: Array<{ id: string; name: string }> } };
     expect(resp.toolResponse.functionResponses[0].id).toBe('c1');
+  });
+
+  it('keeps live sessions going beyond two minutes, and waits for each action', () => {
+    const { setup } = buildGeminiSetupMessage('gemini-live-1', false) as {
+      setup: { contextWindowCompression?: unknown; tools: Array<{ functionDeclarations: Array<{ behavior?: string }> }> };
+    };
+    expect(setup.contextWindowCompression).toEqual({ slidingWindow: {} });
+    expect(setup.tools[0].functionDeclarations.every((f) => f.behavior === 'BLOCKING')).toBe(true);
   });
 
   it('parses tool calls, cancellations, interruptions, and audio chunks', () => {
@@ -88,16 +96,17 @@ describe('Gemini Live protocol builders & parsers', () => {
 });
 
 describe('OpenAI Realtime protocol builders & parsers', () => {
-  it('sets text-only modality when silent by default and audio+text when enabled', () => {
+  it('sets text-only modality when silent by default and audio when enabled', () => {
     const silent = buildOpenAISessionUpdateMessage(false) as {
-      session: { modalities: string[] };
+      session: { type: string; output_modalities: string[] };
     };
-    expect(silent.session.modalities).toEqual(['text']);
+    expect(silent.session.output_modalities).toEqual(['text']);
 
     const spoken = buildOpenAISessionUpdateMessage(true) as {
-      session: { modalities: string[] };
+      session: { type: string; output_modalities: string[] };
     };
-    expect(spoken.session.modalities).toEqual(['audio', 'text']);
+    expect(spoken.session.output_modalities).toEqual(['audio']);
+    expect(spoken.session.type).toBe('realtime');
   });
 
   it('builds audio, image, and tool output messages', () => {
@@ -111,16 +120,10 @@ describe('OpenAI Realtime protocol builders & parsers', () => {
     };
     expect(img.item.content[0].image_url).toBe('data:image/jpeg;base64,AAAA');
 
-    const msgs = buildOpenAIToolResultMessages({
-      callId: 'call-9',
-      name: 'click',
-      ok: true,
-      message: 'Clicked',
-      postFrame: sampleFrame
-    });
-    // function_call_output + fresh postFrame image + response.create
-    expect(msgs).toHaveLength(3);
-    expect(msgs[2]).toEqual({ type: 'response.create' });
+    const msg = buildOpenAIToolResultMessage({ callId: 'call-9', name: 'click', ok: true, message: 'Clicked' }) as {
+      item: { type: string; call_id: string };
+    };
+    expect(msg.item).toMatchObject({ type: 'function_call_output', call_id: 'call-9' });
   });
 
   it('parses speech_started barge-in and function call arguments', () => {

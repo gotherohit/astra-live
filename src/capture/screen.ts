@@ -1,12 +1,19 @@
 import { desktopCapturer, screen, type Display } from 'electron';
 import { getActiveWindowRect } from '../driver/windows-win32';
-import type { CaptureStats, DisplayMetrics, ScreenFrame } from '../shared/types';
+import { SIGNATURE_WIDTH, type SettleOptions } from '../shared/eye-protocol';
+import type { CaptureStats, DisplayMetrics, NormalizedRect, ScreenFrame } from '../shared/types';
 import { computeBitmapDiff, DEFAULT_FRAME_DIFF_THRESHOLD, isFrameChanged } from './diff';
+import { LiveEye, sourceForDisplay } from './live-eye';
+
+/** The live stream is closed after this long without anyone needing it. */
+const LIVE_IDLE_MS = 3 * 60 * 1000;
+/** Without a live stream there is nothing to watch, so wait this long instead. */
+const BLIND_SETTLE_MS = 220;
 
 export interface ScreenCaptureOptions {
   /** Capture cadence in ms. Default 1000ms (1 fps). */
   intervalMs?: number;
-  /** Maximum thumbnail width in pixels. Aspect ratio is preserved. Default 1280. */
+  /** Maximum picture width in pixels. Aspect ratio is preserved. Default 1280. */
   maxWidth?: number;
   /** JPEG compression quality 1..100. Default 75. */
   jpegQuality?: number;
@@ -14,7 +21,16 @@ export interface ScreenCaptureOptions {
   diffThreshold?: number;
 }
 
-export type FrameListener = (frame: ScreenFrame) => void;
+export interface Capture {
+  frame: ScreenFrame;
+  /** Small RGBA copy (SIGNATURE_WIDTH wide), only for comparing pictures. */
+  bitmap: Uint8Array;
+  displayId: number;
+  /** Pictures from different sources differ slightly even when nothing changed. */
+  live: boolean;
+}
+
+export type FrameListener = (frame: ScreenFrame, bitmap: Uint8Array, live: boolean) => void;
 export type StatsListener = (stats: CaptureStats) => void;
 
 export class ScreenCaptureService {
@@ -23,6 +39,8 @@ export class ScreenCaptureService {
   private readonly jpegQuality: number;
   private readonly diffThreshold: number;
 
+  private readonly eye = new LiveEye();
+  private liveTimer: NodeJS.Timeout | null = null;
   private timer: NodeJS.Timeout | null = null;
   private inFlight = false;
   private lastBitmap: Uint8Array | null = null;
@@ -45,7 +63,7 @@ export class ScreenCaptureService {
 
   constructor(options: ScreenCaptureOptions = {}) {
     this.intervalMs = options.intervalMs ?? 1000;
-    this.maxWidth = options.maxWidth ?? 1024;
+    this.maxWidth = options.maxWidth ?? 1280;
     this.jpegQuality = options.jpegQuality ?? 72;
     this.diffThreshold = options.diffThreshold ?? DEFAULT_FRAME_DIFF_THRESHOLD;
   }
@@ -210,64 +228,151 @@ export class ScreenCaptureService {
     this.emitStats();
   }
 
-  /**
-   * Captures a fresh frame immediately regardless of diff threshold.
-   * Useful for pre-action / post-action verification.
-   */
-  async captureNow(): Promise<{ frame: ScreenFrame; bitmap: Uint8Array; displayId: number }> {
-    const targetDisplay = this.getTargetDisplay();
-    const display: DisplayMetrics = {
-      boundsX: targetDisplay.bounds.x,
-      boundsY: targetDisplay.bounds.y,
-      width: targetDisplay.bounds.width,
-      height: targetDisplay.bounds.height,
-      scaleFactor: targetDisplay.scaleFactor
-    };
-    const aspect = display.height > 0 ? display.height / display.width : 9 / 16;
-    const targetWidth = Math.min(this.maxWidth, Math.round(display.width * display.scaleFactor));
-    const targetHeight = Math.max(1, Math.round(targetWidth * aspect));
+  /** Opens the live stream ahead of time: call it as soon as a request may be coming. */
+  wake(): void {
+    if (this.liveTimer) clearTimeout(this.liveTimer);
+    this.liveTimer = setTimeout(() => this.sleep(), LIVE_IDLE_MS);
+    void this.eye.open(this.getTargetDisplay());
+  }
 
+  /** Stops the live stream. */
+  sleep(): void {
+    if (this.liveTimer) clearTimeout(this.liveTimer);
+    this.liveTimer = null;
+    this.eye.close();
+  }
+
+  /** True when `settle` can see changes on the target display. */
+  isLive(): boolean {
+    return this.eye.isOpenFor(this.getTargetDisplay());
+  }
+
+  /** Call right before an action whose effect `settle` should wait for. */
+  async mark(): Promise<void> {
+    if (this.eye.isOpenFor(this.getTargetDisplay())) await this.eye.mark().catch(() => {});
+  }
+
+  /** Waits for the screen to react and come to rest. False: no change was seen. */
+  async settle(options: SettleOptions): Promise<boolean> {
+    if (this.eye.isOpenFor(this.getTargetDisplay())) {
+      try {
+        return (await this.eye.settle(options)).changed;
+      } catch {
+        return false;
+      }
+    }
+    await new Promise((r) => setTimeout(r, Math.min(options.maxMs, BLIND_SETTLE_MS)));
+    return false;
+  }
+
+  /** A fresh picture of the target display. */
+  async captureNow(): Promise<Capture> {
+    const target = this.getTargetDisplay();
+    const live = this.eye.isOpenFor(target);
+    if (live) {
+      try {
+        const shot = await this.eye.grab({ maxWidth: this.maxWidth, quality: this.jpegQuality / 100 });
+        return this.toCapture(target, Buffer.from(shot.jpeg), shot, shot.signature, true);
+      } catch {
+        // fall through to a single screenshot
+      }
+    } else if (this.liveTimer) {
+      void this.eye.open(target); // the work moved to another display
+    }
+    const image = await this.screenshot(target, this.maxWidth);
+    const { width, height } = image.getSize();
+    const small = image.resize({
+      width: SIGNATURE_WIDTH,
+      height: Math.max(1, Math.round((SIGNATURE_WIDTH * height) / width)),
+      quality: 'good'
+    });
+    const signature = new Uint8Array(small.toBitmap());
+    for (let i = 0; i < signature.length; i += 4) {
+      const blue = signature[i];
+      signature[i] = signature[i + 2];
+      signature[i + 2] = blue;
+    }
+    return this.toCapture(target, image.toJPEG(this.jpegQuality), { width, height }, signature, false);
+  }
+
+  /** Part of the screen in full resolution. `area` is on the 0..1000 grid. */
+  async captureArea(area: NormalizedRect): Promise<ScreenFrame> {
+    const target = this.getTargetDisplay();
+    if (this.eye.isOpenFor(target)) {
+      try {
+        const shot = await this.eye.grab({ maxWidth: 1600, minWidth: 1000, quality: 0.88, crop: area });
+        return this.toFrame(target, Buffer.from(shot.jpeg), shot, 1);
+      } catch {
+        // fall through to a single screenshot
+      }
+    }
+    const image = await this.screenshot(target, Infinity);
+    const { width, height } = image.getSize();
+    const crop = image.crop({
+      x: Math.round((area.x / 1000) * width),
+      y: Math.round((area.y / 1000) * height),
+      width: Math.max(1, Math.round((area.width / 1000) * width)),
+      height: Math.max(1, Math.round((area.height / 1000) * height))
+    });
+    return this.toFrame(target, crop.toJPEG(88), crop.getSize(), 1);
+  }
+
+  private async screenshot(target: Display, maxWidth: number): Promise<Electron.NativeImage> {
+    const width = Math.min(maxWidth, Math.round(target.bounds.width * target.scaleFactor));
     const sources = await desktopCapturer.getSources({
       types: ['screen'],
-      thumbnailSize: { width: targetWidth, height: targetHeight },
+      thumbnailSize: {
+        width,
+        height: Math.max(1, Math.round((width * target.bounds.height) / target.bounds.width))
+      },
       fetchWindowIcons: false
     });
+    const index = screen.getAllDisplays().findIndex((d) => d.id === target.id);
+    const source = sourceForDisplay(sources, target) ?? sources[index] ?? sources[0];
+    if (!source || source.thumbnail.isEmpty()) throw new Error('No picture of the screen available');
+    return source.thumbnail;
+  }
 
-    if (sources.length === 0) {
-      throw new Error('desktopCapturer returned no screen sources');
-    }
-
-    const targetId = String(targetDisplay.id);
-    const allDisplays = screen.getAllDisplays();
-    const targetIdx = allDisplays.findIndex((d) => d.id === targetDisplay.id);
-    const source =
-      sources.find((s) => s.display_id === targetId) ??
-      (targetIdx >= 0 && sources[targetIdx] ? sources[targetIdx] : sources[0]);
-
-    const image = source.thumbnail;
-    const size = image.getSize();
-    const bitmap = new Uint8Array(image.toBitmap());
+  private toCapture(
+    target: Display,
+    jpeg: Buffer,
+    size: { width: number; height: number },
+    bitmap: Uint8Array,
+    live: boolean
+  ): Capture {
     const diffScore = this.lastBitmap ? computeBitmapDiff(this.lastBitmap, bitmap) : 1;
-    const jpegBuffer = image.toJPEG(this.jpegQuality);
+    return { frame: this.toFrame(target, jpeg, size, diffScore), bitmap, displayId: target.id, live };
+  }
 
-    const frame: ScreenFrame = {
-      jpegBase64: jpegBuffer.toString('base64'),
-      jpegBytes: jpegBuffer.byteLength,
+  private toFrame(
+    target: Display,
+    jpeg: Buffer,
+    size: { width: number; height: number },
+    diffScore: number
+  ): ScreenFrame {
+    return {
+      jpegBase64: jpeg.toString('base64'),
+      jpegBytes: jpeg.byteLength,
       width: size.width,
       height: size.height,
       timestamp: Date.now(),
       diffScore,
-      display
+      display: {
+        boundsX: target.bounds.x,
+        boundsY: target.bounds.y,
+        width: target.bounds.width,
+        height: target.bounds.height,
+        scaleFactor: target.scaleFactor
+      }
     };
-
-    return { frame, bitmap, displayId: targetDisplay.id };
   }
 
   private async tick(): Promise<void> {
     if (this.inFlight) return;
     this.inFlight = true;
     try {
-      const { frame, bitmap } = await this.captureNow();
+      this.wake();
+      const { frame, bitmap, live } = await this.captureNow();
       this.stats.lastDiffScore = frame.diffScore;
       this.stats.displayWidth = frame.display.width;
       this.stats.displayHeight = frame.display.height;
@@ -285,7 +390,7 @@ export class ScreenCaptureService {
       this.stats.lastFrameAt = frame.timestamp;
 
       for (const listener of this.frameListeners) {
-        listener(frame);
+        listener(frame, bitmap, live);
       }
       this.emitStats();
     } catch (err) {

@@ -1,7 +1,11 @@
 import { app, dialog, ipcMain } from 'electron';
 import { fetchAvailableBrainModels } from '../brain/byok-brains';
 import { checkCodexLoginStatus, runCodexLogin } from '../brain/codex-brain';
+import { mayStillStartEarly } from '../brain/early-start';
+import { matchFastLocalIntent } from '../brain/fast-intent';
+import { installedApps } from '../driver/installed-apps';
 import { LiveSessionManager } from '../brain/live-session';
+import { localVocabulary } from '../brain/stt-ear';
 import { ScreenCaptureService } from '../capture/screen';
 import {
   loadAstraCredentials,
@@ -27,7 +31,10 @@ import type {
   SetupKeyRequest,
   WhisperModelId
 } from '../shared/types';
-import { HotkeyManager } from './hotkeys';
+import { getDefaultAstraDir } from '../config/astra-creds';
+import { MODEL_ID, modelList } from '../config/model-list';
+import { checkLiveModel, listLiveModels, type LiveProvider } from '../brain/live-check';
+import { HotkeyManager, PREFERRED_SHORTCUT } from './hotkeys';
 import { OverlayBridge } from './overlay-bridge';
 import { runPhase1SmokeTest } from './smoke-test';
 import { TrayManager } from './tray';
@@ -49,7 +56,12 @@ class AstraLiveApp {
   private readonly hotkeys = new HotkeyManager();
   private readonly transcripts = new TranscriptStore();
   private readonly localWhisper = new LocalWhisperManager();
-  private readonly whisperWsBridge = new LocalWhisperWsBridge();
+  private readonly whisperWsBridge = new LocalWhisperWsBridge({
+    vocabulary: localVocabulary,
+    localModel: () => this.localWhisper.runningModel(),
+    isLocalCommand: (text) => matchFastLocalIntent(text) !== null,
+    wantsEarlyWords: mayStillStartEarly
+  });
   private readonly updater = new UpdateManager();
   private overlay!: OverlayBridge;
   private tray!: TrayManager;
@@ -69,6 +81,9 @@ class AstraLiveApp {
     voiceRepliesEnabled: false, // Silent by default
     screenStreamEnabled: false,
     takeoverGuardEnabled: true,
+    visibleInRecordings: false,
+    fastModelFirst: true,
+    askMode: 'balanced',
     provider: 'gemini',
     brainMode: 'gemini-vision'
   };
@@ -78,8 +93,16 @@ class AstraLiveApp {
     this.settings.provider = this.creds.preferredProvider;
     this.settings.brainMode = this.creds.preferredBrain;
 
+    this.settings.visibleInRecordings = this.creds.visibleInRecordings;
+    this.settings.fastModelFirst = this.creds.fastModelFirst;
+    this.settings.askMode = this.creds.askMode;
+
     this.windows.createWindows();
+    this.windows.setVisibleInRecordings(this.settings.visibleInRecordings);
     this.overlay = new OverlayBridge(this.windows);
+    this.overlay.isEscapePressed = () =>
+      this.driver.isEscapePressed() && Date.now() - this.driver.getLastProgrammaticEscAt() > 1000;
+    this.overlay.onQuestionClosed = () => this.session.questionClosed();
 
     this.takeover = new TakeoverMonitor({
       getCursorPos: () => this.driver.getCursorPos(),
@@ -94,7 +117,11 @@ class AstraLiveApp {
       capture: this.capture,
       overlay: this.overlay,
       transcripts: this.transcripts,
-      onStateChange: (nextState, text, sub) => this.setState(nextState, text, sub),
+      whisperModel: () => this.localWhisper.runningModel(),
+      onStateChange: (nextState, text, sub) => {
+        // A task that is winding down must not undo Pause.
+        if (this.state !== 'paused') this.setState(nextState, text, sub);
+      },
       onActivityUpdate: (id, label, stepStatus) => this.upsertActivityStep(id, label, stepStatus),
       onAudioOutput: (pcm16Base64, sampleRate) => {
         this.sendToOrb(IPC.ORB_AUDIO_OUTPUT, { pcm16Base64, sampleRate });
@@ -118,6 +145,7 @@ class AstraLiveApp {
         }
       }
     });
+    this.session.setAskMode(this.settings.askMode);
 
     this.tray = new TrayManager({
       onToggleListen: () => {
@@ -128,6 +156,8 @@ class AstraLiveApp {
         this.updateSettings({ screenStreamEnabled: !this.settings.screenStreamEnabled }),
       onToggleVoiceReplies: () =>
         this.updateSettings({ voiceRepliesEnabled: !this.settings.voiceRepliesEnabled }),
+      onToggleVisibleInRecordings: () =>
+        this.updateSettings({ visibleInRecordings: !this.settings.visibleInRecordings }),
       onOpenHistory: () => this.windows.openHistoryWindow(),
       onRunSmokeTest: () => {
         void this.runSmokeTest();
@@ -141,6 +171,8 @@ class AstraLiveApp {
       void this.toggleListen();
     });
     this.registerIpc();
+    if (!isSmokeTestMode) this.reportShortcut();
+    if (!isSmokeTestMode) void modelList.start(getDefaultAstraDir());
 
     this.capture.onStats(() => {
       this.broadcastStatus();
@@ -298,6 +330,30 @@ class AstraLiveApp {
       return fetchAvailableBrainModels(brainMode, this.creds);
     });
 
+    ipcMain.handle(IPC.ORB_FETCH_LIVE_MODELS, async (_event, provider: LiveProvider) => {
+      this.creds = loadAstraCredentials();
+      return listLiveModels(provider, provider === 'gemini' ? this.creds.geminiApiKey : this.creds.openaiApiKey);
+    });
+
+    ipcMain.handle(IPC.ORB_CHOOSE_LIVE_MODEL, async (_event, provider: LiveProvider, typed: string) => {
+      const model = String(typed).trim().replace(/^models\//, '');
+      const auto = model.toLowerCase() === 'auto';
+      let error: string | null = null;
+      if (!auto) {
+        const creds = loadAstraCredentials();
+        const key = provider === 'gemini' ? creds.geminiApiKey : creds.openaiApiKey;
+        error = MODEL_ID.test(model) ? await checkLiveModel(provider, key, model) : 'That is not a model name';
+      }
+      if (!error) {
+        modelList.unmarkGone(model);
+        const value = auto ? 'auto' : model;
+        saveLiveConfig(provider === 'gemini' ? { geminiModel: value } : { openaiModel: value });
+        this.creds = loadAstraCredentials();
+        this.broadcastStatus();
+      }
+      return { status: this.getStatus(), ...(error ? { error } : {}) };
+    });
+
     ipcMain.handle(IPC.ORB_DOWNLOAD_UPDATE, async () => {
       let lastAt = 0;
       const res = await this.updater.downloadAndLaunch(() => {
@@ -447,6 +503,13 @@ class AstraLiveApp {
       }
     });
 
+    ipcMain.on(IPC.ORB_MIC_PROBLEM, (_event, reason: string) => {
+      // "Listening" would be a lie without a microphone.
+      this.session.stop();
+      this.setState('idle', 'No microphone');
+      this.overlay.showCaption({ text: String(reason).slice(0, 160), tone: 'warning', ttlMs: 6000 });
+    });
+
     ipcMain.handle(IPC.ORB_RUN_SMOKE_TEST, () => this.runSmokeTest());
 
     ipcMain.on(IPC.ORB_OPEN_HISTORY, () => {
@@ -478,6 +541,17 @@ class AstraLiveApp {
     });
   }
 
+  private reportShortcut(): void {
+    const { shortcut } = this.hotkeys;
+    if (shortcut === PREFERRED_SHORTCUT) return;
+    const text = shortcut
+      ? `Another program uses ${PREFERRED_SHORTCUT}. Press ${shortcut} to talk to Astra Live.`
+      : 'Other programs use the voice shortcuts. Click the microphone to talk to Astra Live.';
+    console.log(`[Shortcut] ${text}`);
+    // After the messages of connecting.
+    setTimeout(() => this.overlay.showCaption({ text, tone: 'info', ttlMs: 8000 }), 6000);
+  }
+
   getStatus(): LiveStatus {
     return {
       state: this.state,
@@ -493,7 +567,8 @@ class AstraLiveApp {
       updateInfo: this.updater.getInfo(),
       providerConfig: summarizeCredentials(this.creds),
       settings: { ...this.settings },
-      captureStats: this.capture.getStats()
+      captureStats: this.capture.getStats(),
+      shortcut: this.hotkeys.shortcut
     };
   }
 
@@ -517,6 +592,7 @@ class AstraLiveApp {
     const text = rawText.trim();
     if (!text) return;
     this.currentTask = text;
+    if (this.state === 'paused') this.setState(this.session.isConnected() ? 'listening' : 'idle', 'Ready');
     this.creds = loadAstraCredentials();
 
     // In Smart Brain mode (Gemini Vision / ChatGPT Sub / Antigravity), typed commands
@@ -566,12 +642,14 @@ class AstraLiveApp {
       text: `Human takeover triggered (${reason})`
     });
     this.session.abortCurrentAction();
-    this.setState('paused', 'Paused — you have control');
+    // Nothing moves until the user asks for something, but they can ask by voice.
+    const listening = this.session.isConnected();
+    this.setState(listening ? 'listening' : 'paused', 'You have control');
+    const why = reason === 'escape' ? 'Esc pressed' : 'mouse moved';
     this.overlay.showCaption({
-      text:
-        reason === 'escape'
-          ? 'Paused (Esc pressed) — you have control'
-          : 'Paused (mouse moved) — you have control',
+      text: listening
+        ? `Stopped (${why}) — you have control. Say what to do next.`
+        : `Paused (${why}) — you have control`,
       tone: 'paused',
       ttlMs: 3200
     });
@@ -730,6 +808,22 @@ class AstraLiveApp {
       }
     }
 
+    if (partial.fastModelFirst !== undefined) {
+      saveLiveConfig({ fastModelFirst: this.settings.fastModelFirst });
+      this.creds = loadAstraCredentials();
+      this.session?.setBrainMode(this.settings.brainMode, this.creds);
+    }
+
+    if (partial.askMode !== undefined) {
+      saveLiveConfig({ askMode: this.settings.askMode });
+      this.session?.setAskMode(this.settings.askMode);
+    }
+
+    if (partial.visibleInRecordings !== undefined) {
+      this.windows.setVisibleInRecordings(this.settings.visibleInRecordings);
+      saveLiveConfig({ visibleInRecordings: this.settings.visibleInRecordings });
+    }
+
     if (this.settings.voiceRepliesEnabled !== prevVoice) {
       this.session?.setVoiceRepliesEnabled(this.settings.voiceRepliesEnabled);
     }
@@ -795,7 +889,9 @@ class AstraLiveApp {
     this.localWhisper.stop();
     this.takeover?.disarm();
     this.capture.stop();
+    this.capture.sleep();
     this.hotkeys.unregisterAll();
+    modelList.stop();
     this.tray?.destroy();
     this.windows.closeAll();
   }
@@ -805,6 +901,7 @@ const astraApp = new AstraLiveApp();
 
 if (gotLock) {
   app.whenReady().then(() => {
+    void installedApps.warm();
     astraApp.init();
   });
 

@@ -14,12 +14,29 @@ import type {
 } from '../shared/types';
 import type { WindowManager } from './windows';
 
+interface Bar {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export class OverlayBridge {
   private readonly windows: WindowManager;
   private pendingApprovals = new Map<string, (res: ApprovalResponse) => void>();
   private pendingClarifications = new Map<string, (res: ClarificationResponse) => void>();
   private lastCaptionText = '';
   private lastCaptionAt = 0;
+  private drawing = false;
+  private question = false;
+  /** The card on the screen, so that words spoken before it appeared cannot answer it. */
+  private card: { id: string; since: number } | null = null;
+  private watchTimer: NodeJS.Timeout | null = null;
+  /** Where the overlay has buttons, inside its window. */
+  private bars: Bar[] = [];
+  /** Set by the owner: is the user holding Esc right now? */
+  isEscapePressed: () => boolean = () => false;
+  onQuestionClosed: () => void = () => {};
 
   constructor(windows: WindowManager) {
     this.windows = windows;
@@ -27,15 +44,27 @@ export class OverlayBridge {
   }
 
   private registerIpc(): void {
-    ipcMain.on(IPC.OVERLAY_SET_INTERACTIVE, (_event, interactive: boolean) => {
-      this.windows.setOverlayInteractive(Boolean(interactive));
+    ipcMain.on(IPC.OVERLAY_BARS, (_event, bars: Bar[]) => {
+      this.bars = Array.isArray(bars) ? bars : [];
     });
 
     ipcMain.on(IPC.OVERLAY_EMPTY, () => {
-      this.windows.hideOverlay();
+      if (!this.drawing && !this.question && !this.card) this.windows.hideOverlay();
+    });
+
+    ipcMain.on(IPC.OVERLAY_DRAWING_CLOSED, () => {
+      this.drawing = false;
+      this.updateButtons();
+    });
+
+    ipcMain.on(IPC.OVERLAY_QUESTION_CLOSED, () => {
+      this.question = false;
+      this.updateButtons();
+      this.onQuestionClosed();
     });
 
     ipcMain.on(IPC.OVERLAY_APPROVAL_REPLY, (_event, response: ApprovalResponse) => {
+      this.card = null;
       this.windows.setOverlayInteractive(false);
       const resolver = this.pendingApprovals.get(response.id);
       if (resolver) {
@@ -45,6 +74,7 @@ export class OverlayBridge {
     });
 
     ipcMain.on(IPC.OVERLAY_CLARIFICATION_REPLY, (_event, response: ClarificationResponse) => {
+      this.card = null;
       this.windows.setOverlayInteractive(false);
       const resolver = this.pendingClarifications.get(response.id);
       if (resolver) {
@@ -76,6 +106,11 @@ export class OverlayBridge {
     });
   }
 
+  /** Lets a click pass through the capsule if it happens to cover the target. */
+  withCapsuleClickThrough<T>(run: () => Promise<T>): Promise<T> {
+    return this.windows.withCapsuleClickThrough(run);
+  }
+
   showHighlightBox(cmd: HighlightBoxCommand): void {
     this.send(IPC.OVERLAY_HIGHLIGHT_BOX, cmd);
   }
@@ -93,7 +128,55 @@ export class OverlayBridge {
   }
 
   drawWhiteboard(cmd: WhiteboardDrawCommand): void {
-    this.send(IPC.OVERLAY_WHITEBOARD, cmd, cmd.action !== 'clear');
+    this.drawing = cmd.action !== 'clear';
+    this.send(IPC.OVERLAY_WHITEBOARD, cmd, this.drawing);
+    this.updateButtons();
+  }
+
+  hasDrawing(): boolean {
+    return this.drawing;
+  }
+
+  clearDrawing(): void {
+    if (this.drawing) this.drawWhiteboard({ id: 'clear', action: 'clear' });
+  }
+
+  /** Asks on the drawing itself whether the user is done with it. */
+  askToCloseDrawing(ask: boolean): void {
+    if (this.drawing) this.send(IPC.OVERLAY_ASK_CLOSE, ask);
+  }
+
+  /** Shows a question that stays until the user speaks, types or closes it. */
+  showQuestion(text: string | null): void {
+    if (text === null && !this.question) return;
+    this.question = text !== null;
+    this.send(IPC.OVERLAY_QUESTION, text, this.question);
+    this.updateButtons();
+  }
+
+  hasQuestion(): boolean {
+    return this.question;
+  }
+
+  /** Buttons on drawings and questions need the pointer; Esc closes both. */
+  private updateButtons(): void {
+    const open = this.drawing || this.question;
+    if (open && !this.watchTimer) {
+      this.watchTimer = setInterval(() => {
+        // While a card is open the whole overlay takes clicks.
+        if (!this.card) this.windows.setOverlayHot(this.windows.isPointerOverOverlay(this.bars));
+        if (!this.isEscapePressed()) return;
+        this.clearDrawing();
+        if (this.question) {
+          this.showQuestion(null);
+          this.onQuestionClosed();
+        }
+      }, 30);
+    } else if (!open && this.watchTimer) {
+      clearInterval(this.watchTimer);
+      this.watchTimer = null;
+      if (!this.card) this.windows.setOverlayHot(false);
+    }
   }
 
   showCaption(caption: OverlayCaption): void {
@@ -112,6 +195,7 @@ export class OverlayBridge {
   requestApproval(req: ApprovalRequest): Promise<ApprovalResponse> {
     return new Promise<ApprovalResponse>((resolve) => {
       this.pendingApprovals.set(req.id, resolve);
+      this.card = { id: req.id, since: Date.now() };
       this.windows.setOverlayInteractive(true);
       this.send(IPC.OVERLAY_SHOW_APPROVAL, req);
     });
@@ -120,23 +204,27 @@ export class OverlayBridge {
   requestClarification(prompt: ClarificationPrompt): Promise<ClarificationResponse> {
     return new Promise<ClarificationResponse>((resolve) => {
       this.pendingClarifications.set(prompt.id, resolve);
+      this.card = { id: prompt.id, since: Date.now() };
       this.windows.setOverlayInteractive(true);
       this.send(IPC.OVERLAY_SHOW_CLARIFICATION, prompt);
     });
+  }
+
+  openCard(): { id: string; since: number } | null {
+    return this.card;
   }
 
   hasPendingApproval(): boolean {
     return this.pendingApprovals.size > 0;
   }
 
-  resolvePendingApproval(approved: boolean): boolean {
+  resolvePendingApproval(approved: boolean, forTask = false): boolean {
     const first = this.pendingApprovals.entries().next();
     if (first.done) return false;
     const [id, resolver] = first.value;
     this.pendingApprovals.delete(id);
-    this.windows.setOverlayInteractive(false);
-    this.send(IPC.OVERLAY_CLEAR, undefined, false);
-    resolver({ id, approved });
+    this.takeCardAway();
+    resolver({ id, approved, forTask });
     return true;
   }
 
@@ -153,15 +241,21 @@ export class OverlayBridge {
     if (first.done) return false;
     const [id, resolver] = first.value;
     this.pendingClarifications.delete(id);
-    this.windows.setOverlayInteractive(false);
-    this.send(IPC.OVERLAY_CLEAR, undefined, false);
+    this.takeCardAway();
     resolver({ id, text });
     return true;
   }
 
-  clear(): void {
+  /** The task that asked was stopped: nobody waits for the answer any more. */
+  cancelCard(id: string): void {
+    this.pendingApprovals.delete(id);
+    this.pendingClarifications.delete(id);
+    if (this.card?.id === id) this.takeCardAway();
+  }
+
+  private takeCardAway(): void {
+    this.card = null;
     this.windows.setOverlayInteractive(false);
-    this.send(IPC.OVERLAY_CLEAR, undefined, false);
-    this.windows.hideOverlay();
+    this.send(IPC.OVERLAY_CLOSE_CARD, undefined, false);
   }
 }
