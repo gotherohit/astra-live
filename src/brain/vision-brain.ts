@@ -265,6 +265,25 @@ export function findAgyCli(): string | null {
 }
 
 /**
+ * Deletes a temporary folder in the background. Windows refuses for a moment after the
+ * program that used it is stopped, and that must never cost the user the answer.
+ */
+export async function removeFolder(folder: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await fs.promises.rm(folder, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      if (attempt === 40) {
+        console.warn('[Brain] Could not delete a temporary folder:', err instanceof Error ? err.message : err);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+}
+
+/**
  * Action Brain powered by the user's Google Antigravity subscription via the
  * official `agy -p --output-format json` headless CLI.
  */
@@ -282,7 +301,7 @@ export class AntigravityCliBrain {
     try {
       return await this.runSteps(goal, callbacks, signal, maxSteps, folder);
     } finally {
-      fs.rmSync(folder, { recursive: true, force: true, maxRetries: 3 });
+      void removeFolder(folder);
     }
   }
 

@@ -3,7 +3,7 @@ import * as childProcess from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { AntigravityCliBrain, findAgyCli } from '../src/brain/vision-brain';
+import { AntigravityCliBrain, findAgyCli, removeFolder } from '../src/brain/vision-brain';
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
@@ -71,6 +71,16 @@ describe('Antigravity CLI launch', () => {
     );
     const [folder, seen, known] = said.split('|');
     expect([seen, known]).toEqual(['screen.jpg', 'true']);
+    await vi.waitFor(() => expect(fs.existsSync(folder)).toBe(false), 5000);
+  });
+
+  it('keeps trying to delete a folder that a program still holds', async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'astra-live-held-'));
+    fs.writeFileSync(path.join(folder, 'screen.jpg'), 'x');
+    const { spawn } = await vi.importActual<typeof import('node:child_process')>('node:child_process');
+    const holder = spawn(process.execPath, ['-e', 'console.log(1); setTimeout(() => {}, 700)'], { cwd: folder });
+    await new Promise((resolve) => holder.stdout.once('data', resolve));
+    await removeFolder(folder);
     expect(fs.existsSync(folder)).toBe(false);
   });
 
