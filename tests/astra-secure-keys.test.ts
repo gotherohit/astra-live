@@ -54,7 +54,8 @@ describe('keys that Astra keeps in secure storage', () => {
       expect([load().openaiApiKey, load().openaiSource]).toEqual(['old-plain', 'astra-cred']);
       write('config.json', { keyStorage: 'plain', providers: { openai: { credentialStorage: 'keychain' } } });
       expect(load().openaiApiKey).toBe('fake-openai');
-    }
+    },
+    60_000 // PowerShell, used here to encrypt, can take many seconds to start on a build server
   );
 
   it('are missing, not replaced by an old plain copy, when they cannot be read', () => {
