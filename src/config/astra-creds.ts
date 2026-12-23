@@ -9,6 +9,7 @@ import type {
   ProviderConfigSummary,
   RealtimeProvider
 } from '../shared/types';
+import { AstraSecureKeys } from './astra-secure-keys';
 
 export interface ResolvedCredentials {
   geminiApiKey: string | null;
@@ -214,7 +215,8 @@ function resolveKey(
   env: NodeJS.ProcessEnv,
   liveCfg: Record<string, unknown> | null,
   astraCred: Record<string, unknown> | null,
-  astraCfg: Record<string, unknown> | null
+  astraCfg: Record<string, unknown> | null,
+  secure: AstraSecureKeys
 ): { key: string | null; source: KeySource } {
   for (const name of envNames) {
     const val = asNonEmptyString(env[name]);
@@ -222,6 +224,11 @@ function resolveKey(
   }
   const fromLive = extractKeyFromObject(liveCfg, provider);
   if (fromLive) return { key: fromLive, source: 'live-config' };
+  if (secure.isSecured(provider)) {
+    // Never the plain file: what is left there is old.
+    const key = secure.read(provider);
+    return { key, source: key ? 'astra-secure' : 'none' };
+  }
   const fromCred = extractKeyFromObject(astraCred, provider);
   if (fromCred) return { key: fromCred, source: 'astra-cred' };
   const fromCfg = extractKeyFromObject(astraCfg, provider);
@@ -255,7 +262,7 @@ const VALID_BRAINS: BrainMode[] = [
 
 /**
  * Resolves API keys & endpoints for all Voice Ears and Action Brains.
- * Reads ~/.astra/config.json & ~/.astra/astra-cred.json read-only,
+ * Reads ~/.astra/config.json and the keys of Astra (astra-cred.json, or secure-keys.json) read-only,
  * plus ~/.astra/live-config.json and environment variables.
  */
 export function loadAstraCredentials(options?: {
@@ -269,12 +276,14 @@ export function loadAstraCredentials(options?: {
   const astraCred = readJsonSafe(path.join(astraDir, 'astra-cred.json'));
   const astraCfg = readJsonSafe(path.join(astraDir, 'config.json'));
 
-  const gemini = resolveKey('gemini', ['GEMINI_API_KEY', 'GOOGLE_API_KEY'], env, liveCfg, astraCred, astraCfg);
-  const openai = resolveKey('openai', ['OPENAI_API_KEY'], env, liveCfg, astraCred, astraCfg);
-  const groq = resolveKey('groq', ['GROQ_API_KEY'], env, liveCfg, astraCred, astraCfg);
-  const anthropic = resolveKey('anthropic', ['ANTHROPIC_API_KEY'], env, liveCfg, astraCred, astraCfg);
-  const openRouter = resolveKey('openrouter', ['OPENROUTER_API_KEY'], env, liveCfg, astraCred, astraCfg);
-  const custom = resolveKey('custom', ['ASTRA_LIVE_CUSTOM_API_KEY'], env, liveCfg, astraCred, astraCfg);
+  const secure = new AstraSecureKeys(astraDir, astraCfg);
+
+  const gemini = resolveKey('gemini', ['GEMINI_API_KEY', 'GOOGLE_API_KEY'], env, liveCfg, astraCred, astraCfg, secure);
+  const openai = resolveKey('openai', ['OPENAI_API_KEY'], env, liveCfg, astraCred, astraCfg, secure);
+  const groq = resolveKey('groq', ['GROQ_API_KEY'], env, liveCfg, astraCred, astraCfg, secure);
+  const anthropic = resolveKey('anthropic', ['ANTHROPIC_API_KEY'], env, liveCfg, astraCred, astraCfg, secure);
+  const openRouter = resolveKey('openrouter', ['OPENROUTER_API_KEY'], env, liveCfg, astraCred, astraCfg, secure);
+  const custom = resolveKey('custom', ['ASTRA_LIVE_CUSTOM_API_KEY'], env, liveCfg, astraCred, astraCfg, secure);
 
   const savedPref = asNonEmptyString(liveCfg?.preferredProvider) as RealtimeProvider | null;
   let preferredProvider: RealtimeProvider =

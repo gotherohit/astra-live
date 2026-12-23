@@ -1,4 +1,4 @@
-# Astra Live `v0.1.0-beta.11`
+# Astra Live `v0.1.0-beta.12`
 
 > [!WARNING]
 > **Early Public Beta (Work in Progress):** Astra Live is under active development and still has rough edges — including voice recognition tuning, multi-monitor edge cases, and occasional misclicks on complex web UIs. Significant improvements are planned. Please test carefully and share feedback or bug reports!
@@ -27,6 +27,7 @@
 - **Ask before acting**: Careful, Balanced (default) or Hands-free. Payments, passwords and system changes always ask. Approve by voice ("yes" / "no") or with the card.
 - **Fast model first** (ChatGPT brain): A quick model handles simple requests and hands harder work, such as detailed drawings, to the model you choose.
 - **Keeps up with new models**: If a provider retires a model, Astra Live switches to the next best one and tells you.
+- **Uses the keys you saved in Astra**: Read-only, including keys Astra protects with Windows (`/keys secure`). A key you type into Astra Live is saved in `~/.astra/live-config.json` and used first.
 
 How it works inside: [docs/hear-target-see.md](docs/hear-target-see.md).
 
@@ -52,7 +53,7 @@ If you prefer to verify the download or build it yourself:
 
 - **Verify SHA-256 checksum** (compare against the checksum posted on the GitHub Release):
   ```powershell
-  Get-FileHash .\Astra-Live-Setup-0.1.0-beta.11.exe -Algorithm SHA256
+  Get-FileHash .\Astra-Live-Setup-0.1.0-beta.12.exe -Algorithm SHA256
   ```
 - **Or run directly from source**:
   ```bash
@@ -94,7 +95,7 @@ npm run dist:win    # Build Windows x64 NSIS installer (release/Astra-Live-Setup
 
 ## Release & Code Signing Roadmap
 
-Tagging a release (e.g. `git tag v0.1.0-beta.11 && git push origin v0.1.0-beta.11`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build, test, and publish `Astra-Live-Setup-<version>.exe` and `SHA256SUMS.txt` on Windows x64.
+Tagging a release (e.g. `git tag v0.1.0-beta.12 && git push origin v0.1.0-beta.12`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build, test, and publish `Astra-Live-Setup-<version>.exe` and `SHA256SUMS.txt` on Windows x64.
 
 Once Astra Live graduates from early beta, Windows Authenticode code signing (via Azure Trusted Signing, SignPath, or another trusted signing provider) will be enabled in the release workflow so installers run cleanly without SmartScreen or Smart App Control warnings.
 

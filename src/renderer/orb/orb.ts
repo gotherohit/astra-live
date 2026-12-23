@@ -156,7 +156,7 @@ const KEY_LABELS: Record<KeyProvider, string> = {
 };
 
 function formatKeySource(source: string): string {
-  if (source === 'astra-cred' || source === 'astra-config') return '~/.astra ✓';
+  if (source === 'astra-cred' || source === 'astra-secure' || source === 'astra-config') return '~/.astra ✓';
   if (source === 'env') return 'env ✓';
   if (source === 'live-config') return 'saved ✓';
   return 'Add key';

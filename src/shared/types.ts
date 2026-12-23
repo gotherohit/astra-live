@@ -36,7 +36,7 @@ export type BrainMode =
 
 export type KeyProvider = 'gemini' | 'openai' | 'groq' | 'anthropic' | 'openrouter' | 'custom';
 
-export type KeySource = 'env' | 'live-config' | 'astra-cred' | 'astra-config' | 'none';
+export type KeySource = 'env' | 'live-config' | 'astra-cred' | 'astra-secure' | 'astra-config' | 'none';
 
 export type ChatGPTAuthState = 'signed_in' | 'signed_out' | 'missing' | 'signing_in';
 
