@@ -8,9 +8,25 @@ const CLEAR_YES = new Set(
 /** Also said without meaning it, so they count only on their own or next to a clear yes. */
 const WEAK_YES = new Set('ok okay sure alright fine correct right ya yea ha ji'.split(' '));
 const FILLER = new Set(
-  'please it this that the now i you can for my action one change changes command request task step them astra live thanks'.split(' ')
+  'please it this that the now i you can for my action one change changes command request task step them astra live thanks karo'.split(' ')
 );
-const NO_WORD = /\b(?:no|nope|not|don'?t|never|wait|stop|cancel|deny|denied|reject|nahi|nahin|mat)\b/;
+const NO = "no|nope|not|don'?t|never|wait|stop|cancel|deny|denied|decline|declined|reject|rejected|refuse|refused|ignore|skip|nahi|nahin|na|mat|mana";
+const NO_WORD = new RegExp(`\\b(?:${NO})\\b`);
+const ONLY_NO = new RegExp(`^(?:(?:${NO}|please|approve|approved|allow|do|it|this|that|i|said|karo) ?)+$`);
+const STARTS_WITH_NO = new RegExp(`^(?:(?:i|i'm|sorry|oh|ok|okay|please|actually|astra|live|do|am) )*(?:${NO})\\b`);
+/** "I would not approve that", "I said no": a refusal wherever it stands. */
+const REFUSES = /\b(?:(?:not|don'?t|never|mat) (?:approve|approved|allow|allowed|accept|want)|(?:said|say) (?:no|nahi|nahin))\b/;
+
+/** Speech recognition writes Hindi, and English words in a Hindi sentence, in Devanagari. */
+const HINDI: Record<string, string> = Object.fromEntries(
+  (
+    'नहीं:nahi नही:nahi ना:na न:na मत:mat मना:mana नो:no नॉट:not डिनाई:deny डिनाय:deny कैंसल:cancel कैंसिल:cancel रद्द:cancel ' +
+    'रिजेक्ट:reject स्टॉप:stop रुको:wait हाँ:haan हां:haan हा:ha जी:ji यस:yes ओके:ok ठीक:theek है:hai अप्रूव:approve अप्रूव्ड:approved ' +
+    'कर:kar दो:do करो:karo'
+  )
+    .split(' ')
+    .map((pair) => pair.normalize('NFC').split(':'))
+);
 
 function plain(raw: string): string {
   return raw
@@ -22,13 +38,17 @@ function plain(raw: string): string {
 
 /** Null when the words are not clearly an answer: then the card stays. */
 export function parseApproval(raw: string): ApprovalReply | null {
-  const text = plain(raw)
+  const text = plain(raw.normalize('NFC'))
+    .split(' ')
+    .map((word) => HINDI[word] ?? word)
+    .join(' ')
     .replace(/^no (?:problem|worries|issues?)\b ?/, '')
     .replace(/\b(?:go ahead|go for it|do it|sounds good|theek hai|thik hai|kar do|kardo)\b/g, 'approve');
   if (!text) return null;
   if (NO_WORD.test(text)) {
-    if (/^(?:(?:no|nope|nahi|nahin|please|don'?t|do not|deny|denied|cancel|stop|reject|mat karo|approve|allow|do|it|this|that) ?)+$/.test(text)) return 'no';
-    return /^(?:no|nope|nahi|nahin|don'?t|do not|wait|stop|cancel|deny|reject)\b/.test(text) ? 'no-and-more' : null;
+    if (/^why not\b/.test(text)) return null;
+    if (ONLY_NO.test(text)) return 'no';
+    return STARTS_WITH_NO.test(text) || REFUSES.test(text) ? 'no-and-more' : null;
   }
   const forTask =
     /^(?:(?:yes|yeah|yep|ok|okay|sure|please) )*(?:yes|allow|approve)(?: (?:it|them))?(?: (?:to )?all| everything| for (?:this|the)(?: whole| entire)? task)+(?: please)?$/;

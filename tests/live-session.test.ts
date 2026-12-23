@@ -204,6 +204,19 @@ describe('spoken replies in live mode', () => {
     expect(t.answers).toEqual([true]);
   });
 
+  it('refuses the card, and lets the model pass on what to do in its place', async () => {
+    const t = await talk();
+    const inner = t.session as unknown as {
+      creds: object;
+      liveCallbacks: () => { onToolCall: (c: { callId: string; name: string; args: object }) => void };
+    };
+    inner.creds = {};
+    Object.assign(t.state, { approval: true, since: Date.now() - 3000 });
+    t.live.onInputTranscript('Not approved. Use your own manually and paint to draw.');
+    inner.liveCallbacks().onToolCall({ callId: 'a', name: 'steer_task', args: { instruction: 'Paint it by hand.' } });
+    expect([t.answers, t.goals]).toEqual([[false], ['Paint it by hand.']]);
+  });
+
   it('does not take words from before the card as an answer', async () => {
     const t = await talk();
     t.live.onInputTranscript('Send the mail to Dana. Yes. ');
