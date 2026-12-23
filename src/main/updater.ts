@@ -1,4 +1,5 @@
 import { app, shell } from 'electron';
+import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -41,6 +42,21 @@ export function compareSemver(a: string, b: string): number {
     }
   }
   return 0;
+}
+
+/**
+ * Starts the installer as an update: it then waits for Astra Live to close
+ * instead of asking the user to close it.
+ */
+export function startInstaller(file: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(file, ['--updated'], { detached: true, stdio: 'ignore' });
+    child.once('error', reject);
+    child.once('spawn', () => {
+      child.unref();
+      resolve();
+    });
+  });
 }
 
 /**
@@ -162,9 +178,11 @@ export class UpdateManager {
       this.info.downloading = false;
       onProgress();
 
-      const openErr = await shell.openPath(destPath);
-      if (openErr) {
-        throw new Error(openErr);
+      try {
+        await startInstaller(destPath);
+      } catch {
+        const openErr = await shell.openPath(destPath);
+        if (openErr) throw new Error(openErr);
       }
       return { launched: true };
     } catch (err) {
