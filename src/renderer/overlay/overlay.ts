@@ -6,6 +6,7 @@ import type {
   ClarificationPrompt,
   ClickRippleCommand,
   HighlightBoxCommand,
+  ListeningHint,
   OverlayCaption,
   ScreenAnnotationCommand,
   WhiteboardDrawCommand
@@ -33,6 +34,7 @@ function checkEmptyAndHide(): void {
     cursorVisible ||
     !isBoardEmpty() ||
     !questionEl.classList.contains('hidden') ||
+    !ignoredEl.classList.contains('hidden') ||
     highlightsLayer.childElementCount > 0 ||
     annotationsLayer.childElementCount > 0 ||
     ripplesLayer.childElementCount > 0 ||
@@ -153,6 +155,25 @@ function renderCaption(caption: OverlayCaption): void {
   }
 }
 
+let listeningHint: ListeningHint = { listening: null, shortcut: null };
+
+/** Tells on the card whether it can be answered by voice, and changes when the shortcut is pressed. */
+function renderListening(hint: ListeningHint = listeningHint): void {
+  listeningHint = hint;
+  const line = cardContainer.querySelector<HTMLElement>('.card-listening');
+  if (!line) return;
+  const keys = hint.shortcut ? ` Press ${hint.shortcut} to answer by voice.` : '';
+  line.classList.toggle('off', !hint.listening);
+  line.textContent = hint.listening ? line.dataset.say! : `Listening is off.${keys}`;
+}
+
+function listeningLine(say: string): HTMLElement {
+  const line = document.createElement('div');
+  line.className = 'card-listening';
+  line.dataset.say = say;
+  return line;
+}
+
 function renderApprovalCard(req: ApprovalRequest): void {
   cardContainer.innerHTML = '';
   if (req.targetRect) {
@@ -209,8 +230,9 @@ function renderApprovalCard(req: ApprovalRequest): void {
     actions.append(taskBtn);
   }
   actions.append(approveBtn);
-  card.append(title, desc, summary, actions);
+  card.append(title, desc, summary, listeningLine('Listening: say “yes” or “no”.'), actions);
   cardContainer.appendChild(card);
+  renderListening();
 }
 
 function renderClarificationCard(prompt: ClarificationPrompt): void {
@@ -260,8 +282,9 @@ function renderClarificationCard(prompt: ClarificationPrompt): void {
   });
 
   actions.append(cancelBtn, submitBtn);
-  card.append(title, msg, input, actions);
+  card.append(title, msg, input, listeningLine('Listening: say your answer.'), actions);
   cardContainer.appendChild(card);
+  renderListening();
   window.setTimeout(() => input.focus(), 40);
 }
 
@@ -322,6 +345,8 @@ const toolbarText = document.getElementById('board-toolbar-text') as HTMLElement
 const keepButton = document.getElementById('board-keep') as HTMLButtonElement;
 const closeButton = document.getElementById('board-close') as HTMLButtonElement;
 const questionEl = document.getElementById('question') as HTMLElement;
+const ignoredEl = document.getElementById('ignored') as HTMLElement;
+const ignoredText = document.getElementById('ignored-text') as HTMLElement;
 const questionText = document.getElementById('question-text') as HTMLElement;
 
 function askToClose(ask: boolean): void {
@@ -345,6 +370,13 @@ function renderQuestion(text: string | null): void {
   checkEmptyAndHide();
 }
 
+function renderIgnored(words: string | null): void {
+  const short = words && words.length > 70 ? `${words.slice(0, 70)}…` : words;
+  ignoredText.textContent = short ? `Ignored: “${short}” Say it again, or` : '';
+  ignoredEl.classList.toggle('hidden', words === null);
+  checkEmptyAndHide();
+}
+
 function closeCard(): void {
   cardContainer.innerHTML = '';
   highlightsLayer.querySelectorAll('[data-id^="approval-"]').forEach((el) => el.remove());
@@ -356,6 +388,10 @@ closeButton.addEventListener('click', () => {
   renderWhiteboard({ id: 'clear', action: 'clear' });
   window.astraOverlay.drawingClosed();
 });
+document.getElementById('ignored-use')?.addEventListener('click', () => {
+  renderIgnored(null);
+  window.astraOverlay.useIgnored();
+});
 document.getElementById('question-close')?.addEventListener('click', () => {
   renderQuestion(null);
   window.astraOverlay.questionClosed();
@@ -364,7 +400,7 @@ document.getElementById('question-close')?.addEventListener('click', () => {
 // Only these small bars take clicks; everything else reaches the app below. The page gets
 // no pointer events while clicks pass through, so the main process compares the positions.
 const reportBars = () => {
-  const bars = [toolbar, questionEl].filter((bar) => !bar.classList.contains('hidden'));
+  const bars = [toolbar, questionEl, ignoredEl].filter((bar) => !bar.classList.contains('hidden'));
   window.astraOverlay.setBars(
     bars.map((bar) => {
       const { x, y, width, height } = bar.getBoundingClientRect();
@@ -375,6 +411,7 @@ const reportBars = () => {
 const barsChanged = new ResizeObserver(reportBars);
 barsChanged.observe(toolbar);
 barsChanged.observe(questionEl);
+barsChanged.observe(ignoredEl);
 window.addEventListener('resize', reportBars);
 
 window.astraOverlay.onHighlightBox(renderHighlightBox);
@@ -388,3 +425,5 @@ window.astraOverlay.onShowClarification(renderClarificationCard);
 window.astraOverlay.onCloseCard(closeCard);
 window.astraOverlay.onQuestion(renderQuestion);
 window.astraOverlay.onAskClose(askToClose);
+window.astraOverlay.onListening(renderListening);
+window.astraOverlay.onIgnored(renderIgnored);

@@ -8,6 +8,7 @@ import type {
   ClarificationResponse,
   ClickRippleCommand,
   HighlightBoxCommand,
+  ListeningHint,
   OverlayCaption,
   ScreenAnnotationCommand,
   WhiteboardDrawCommand
@@ -31,6 +32,10 @@ export interface AstraOverlayAPI {
   /** Null takes the question away. */
   onQuestion: (cb: (text: string | null) => void) => () => void;
   onAskClose: (cb: (ask: boolean) => void) => () => void;
+  onListening: (cb: (hint: ListeningHint) => void) => () => void;
+  /** Words taken for background talk; null takes the bar away. */
+  onIgnored: (cb: (words: string | null) => void) => () => void;
+  useIgnored: () => void;
   drawingClosed: () => void;
   questionClosed: () => void;
 }
@@ -57,6 +62,9 @@ const api: AstraOverlayAPI = {
   onCloseCard: (cb) => subscribe<void>(IPC.OVERLAY_CLOSE_CARD, cb),
   onQuestion: (cb) => subscribe<string | null>(IPC.OVERLAY_QUESTION, cb),
   onAskClose: (cb) => subscribe<boolean>(IPC.OVERLAY_ASK_CLOSE, cb),
+  onListening: (cb) => subscribe<ListeningHint>(IPC.OVERLAY_LISTENING, cb),
+  onIgnored: (cb) => subscribe<string | null>(IPC.OVERLAY_IGNORED, cb),
+  useIgnored: () => ipcRenderer.send(IPC.OVERLAY_USE_IGNORED),
   drawingClosed: () => ipcRenderer.send(IPC.OVERLAY_DRAWING_CLOSED),
   questionClosed: () => ipcRenderer.send(IPC.OVERLAY_QUESTION_CLOSED)
 };

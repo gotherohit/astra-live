@@ -1062,3 +1062,111 @@ body {
     transform: translateX(260%);
   }
 }
+
+/* Listening on or off: blue microphone, or amber with a line through it */
+.mic-badge {
+  position: absolute;
+  left: -4px;
+  bottom: -3px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #0b1120;
+  border: 1px solid rgba(56, 189, 248, 0.8);
+  color: #7dd3fc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.mic-slash {
+  display: none;
+}
+
+.mic-off .mic-slash {
+  display: inline;
+}
+
+.mic-off .mic-badge {
+  background: #f59e0b;
+  border-color: #fcd34d;
+  color: #1c1204;
+}
+
+.capsule.mic-off,
+.capsule.mic-off .capsule-spark {
+  border-color: rgba(245, 158, 11, 0.75);
+}
+
+.mic-off .listen-label {
+  color: #fcd34d;
+}
+
+.mic-off .waveform span {
+  height: 3px !important;
+  background: rgba(252, 211, 77, 0.5);
+}
+
+.mic-off #btn-mic {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.5);
+  color: #fcd34d;
+}
+
+.acting-text-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mic-off-pill {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.shortcut-keys {
+  min-width: 118px;
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #f1f5f9;
+  font: 600 11.5px 'Segoe UI', sans-serif;
+  cursor: pointer;
+}
+
+.shortcut-keys:hover,
+.shortcut-keys:focus-visible {
+  border-color: rgba(56, 189, 248, 0.6);
+  outline: none;
+}
+
+.shortcut-keys.pressing {
+  border-color: #f59e0b;
+  color: #fcd34d;
+}
+
+.ask-hint.problem {
+  color: #fbbf24;
+}
+
+.listen-toggle {
+  margin-top: 11px;
+}
+
+.capsule.mic-off .capsule-spark {
+  animation: none;
+}

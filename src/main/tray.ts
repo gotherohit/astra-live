@@ -86,7 +86,7 @@ export class TrayManager {
       },
       { type: 'separator' },
       {
-        label: `${status.state === 'listening' ? 'Stop' : 'Start'} Listening${status.shortcut ? ` (${status.shortcut})` : ''}`,
+        label: `${status.sessionConnected && !status.micMuted ? 'Stop' : 'Start'} Listening${status.shortcut ? ` (${status.shortcut})` : ''}`,
         click: () => this.callbacks.onToggleListen()
       },
       {

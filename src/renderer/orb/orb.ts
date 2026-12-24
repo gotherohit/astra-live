@@ -8,6 +8,7 @@ import type {
   RealtimeProvider,
   WhisperModelId
 } from '../../shared/types';
+import { DEFAULT_SHORTCUT, shortcutFromKeys, shortcutProblem } from '../../shared/shortcut';
 import { MicCaptureController, PcmAudioPlayer } from './audio';
 
 declare global {
@@ -114,6 +115,14 @@ const btnSmoke = document.getElementById('btn-smoke') as HTMLButtonElement;
 const panelForm = document.getElementById('panel-form') as HTMLFormElement;
 const panelInput = document.getElementById('panel-input') as HTMLInputElement;
 const btnPanelMic = document.getElementById('btn-panel-mic') as HTMLButtonElement;
+
+const micBadge = document.getElementById('mic-badge') as HTMLElement;
+const micOffPill = document.getElementById('mic-off-pill') as HTMLElement;
+const toggleMuteWorking = document.getElementById('toggle-mute-working') as HTMLInputElement;
+const toggleNoisy = document.getElementById('toggle-noisy') as HTMLInputElement;
+const btnShortcut = document.getElementById('btn-shortcut') as HTMLButtonElement;
+const btnShortcutReset = document.getElementById('btn-shortcut-reset') as HTMLButtonElement;
+const shortcutHint = document.getElementById('shortcut-hint') as HTMLElement;
 
 const mic = new MicCaptureController();
 const player = new PcmAudioPlayer();
@@ -564,7 +573,12 @@ function renderSettings(status: LiveStatus): void {
 
 function renderStatus(status: LiveStatus): void {
   currentStatus = status;
-  capsule.className = `capsule state-${status.state}`;
+  const micOff = status.sessionConnected && status.micMuted;
+  capsule.className = `capsule state-${status.state}${micOff ? ' mic-off' : ''}`;
+  micBadge.classList.toggle('hidden', !status.sessionConnected);
+  micBadge.title = micOff ? 'Listening is off' : 'Listening';
+  micBadge.setAttribute('aria-label', micBadge.title);
+  micOffPill.classList.toggle('hidden', !micOff);
   stateChip.textContent = status.state.replace('_', ' ');
 
   if (status.state === 'completed') {
@@ -588,8 +602,13 @@ function renderStatus(status: LiveStatus): void {
   actingView.classList.toggle('hidden', !isExecuting);
 
   if (isListening) {
-    listenLabel.textContent = status.statusText || 'Listening...';
-    startWaveformLoop();
+    if (micOff) {
+      listenLabel.textContent = `Listening off${status.shortcut ? ` · ${status.shortcut}` : ''}`;
+      stopWaveformLoop();
+    } else {
+      listenLabel.textContent = status.statusText || 'Listening...';
+      startWaveformLoop();
+    }
   } else {
     stopWaveformLoop();
   }
@@ -612,16 +631,22 @@ function renderStatus(status: LiveStatus): void {
   }
 
   const keys = status.shortcut ? ` (${status.shortcut})` : '';
-  btnMic.title = `Start / Stop Listening${keys}`;
+  btnMic.title = `${status.sessionConnected && !micOff ? 'Stop listening' : 'Start listening'}${keys}`;
   btnPanelMic.title = `Toggle Voice${keys}`;
-  btnMic.classList.toggle('hidden', isListening || isExecuting);
+  btnMic.classList.toggle('hidden', isListening && !micOff);
   btnPause.classList.toggle('hidden', !isExecuting);
   btnStop.classList.toggle('hidden', !(isListening || isExecuting));
-  btnPanelMic.classList.toggle('active', status.sessionConnected);
+  btnPanelMic.classList.toggle('active', status.sessionConnected && !micOff);
 
   toggleVoice.checked = status.settings.voiceRepliesEnabled;
   toggleScreen.checked = status.settings.screenStreamEnabled;
   toggleFast.checked = status.settings.fastModelFirst;
+  toggleMuteWorking.checked = status.settings.muteWhileWorking;
+  toggleNoisy.checked = status.settings.noisyRoom;
+  if (!pressingShortcut) {
+    btnShortcut.textContent = status.shortcut ?? 'None';
+    btnShortcutReset.classList.toggle('hidden', status.shortcut === DEFAULT_SHORTCUT);
+  }
   askSelect.value = status.settings.askMode;
   askHint.textContent = ASK_HINTS[status.settings.askMode];
   btnStopSpeaking.classList.toggle('hidden', !status.isSpeaking);
@@ -892,6 +917,73 @@ toggleVoice.addEventListener('change', () => {
 askSelect.addEventListener('change', () => {
   window.astraOrb.updateSettings({ askMode: askSelect.value as AskMode });
 });
+
+toggleMuteWorking.addEventListener('change', () => {
+  window.astraOrb.updateSettings({ muteWhileWorking: toggleMuteWorking.checked });
+});
+
+toggleNoisy.addEventListener('change', () => {
+  window.astraOrb.updateSettings({ noisyRoom: toggleNoisy.checked });
+});
+
+const SHORTCUT_HINT = 'Works in every app and never stops a task. Click it to choose other keys.';
+let pressingShortcut = false;
+
+function sayShortcut(text: string, problem = false): void {
+  shortcutHint.textContent = text;
+  shortcutHint.classList.toggle('problem', problem);
+}
+sayShortcut(SHORTCUT_HINT);
+
+function setPressingShortcut(pressing: boolean): void {
+  if (pressing === pressingShortcut) return;
+  pressingShortcut = pressing;
+  btnShortcut.classList.toggle('pressing', pressing);
+  window.astraOrb.pressingShortcut(pressing);
+  if (pressing) {
+    btnShortcut.textContent = 'Press keys…';
+    sayShortcut('Press the new keys, or Esc to keep the old ones.');
+  } else if (currentStatus) btnShortcut.textContent = currentStatus.shortcut ?? 'None';
+}
+
+async function saveShortcut(keys: string): Promise<void> {
+  const res = await window.astraOrb.setShortcut(keys);
+  renderStatus(res.status);
+  if (res.error) sayShortcut(`${res.error}. Still using ${res.status.shortcut ?? 'none'}.`, true);
+  else sayShortcut(`Saved. ${keys} now switches listening on and off.`);
+}
+
+btnShortcut.addEventListener('click', () => {
+  if (pressingShortcut) return;
+  setPressingShortcut(true);
+  btnShortcut.focus();
+});
+btnShortcut.addEventListener('blur', () => {
+  if (!pressingShortcut) return;
+  setPressingShortcut(false);
+  sayShortcut(SHORTCUT_HINT);
+});
+btnShortcut.addEventListener('keydown', (event) => {
+  if (!pressingShortcut) return;
+  event.preventDefault();
+  if (event.key === 'Escape') {
+    setPressingShortcut(false);
+    sayShortcut(SHORTCUT_HINT);
+    return;
+  }
+  const keys = shortcutFromKeys(event);
+  if (!keys) return;
+  const problem = event.metaKey ? 'Windows keeps the Win key for itself' : shortcutProblem(keys);
+  if (problem) {
+    sayShortcut(`${keys}: ${problem}.`, true);
+    return;
+  }
+  setPressingShortcut(false);
+  void saveShortcut(keys);
+});
+// Space and Enter would otherwise click the button again when they are let go.
+btnShortcut.addEventListener('keyup', (event) => event.preventDefault());
+btnShortcutReset.addEventListener('click', () => void saveShortcut(DEFAULT_SHORTCUT));
 
 toggleFast.addEventListener('change', () => {
   window.astraOrb.updateSettings({ fastModelFirst: toggleFast.checked });

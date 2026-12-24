@@ -8,6 +8,7 @@ import type {
   ClarificationResponse,
   ClickRippleCommand,
   HighlightBoxCommand,
+  ListeningHint,
   OverlayCaption,
   ScreenAnnotationCommand,
   WhiteboardDrawCommand
@@ -21,6 +22,9 @@ interface Bar {
   height: number;
 }
 
+/** Long enough to read a sentence and reach the button. */
+const IGNORED_MS = 7000;
+
 export class OverlayBridge {
   private readonly windows: WindowManager;
   private pendingApprovals = new Map<string, (res: ApprovalResponse) => void>();
@@ -29,8 +33,10 @@ export class OverlayBridge {
   private lastCaptionAt = 0;
   private drawing = false;
   private question = false;
+  private listening: ListeningHint = { listening: null, shortcut: null };
+  private ignored: { use: () => void; timer: NodeJS.Timeout } | null = null;
   /** The card on the screen, so that words spoken before it appeared cannot answer it. */
-  private card: { id: string; since: number } | null = null;
+  private card: { id: string; since: number; asks: string } | null = null;
   private watchTimer: NodeJS.Timeout | null = null;
   /** Where the overlay has buttons, inside its window. */
   private bars: Bar[] = [];
@@ -49,7 +55,7 @@ export class OverlayBridge {
     });
 
     ipcMain.on(IPC.OVERLAY_EMPTY, () => {
-      if (!this.drawing && !this.question && !this.card) this.windows.hideOverlay();
+      if (!this.drawing && !this.question && !this.ignored && !this.card) this.windows.hideOverlay();
     });
 
     ipcMain.on(IPC.OVERLAY_DRAWING_CLOSED, () => {
@@ -61,6 +67,12 @@ export class OverlayBridge {
       this.question = false;
       this.updateButtons();
       this.onQuestionClosed();
+    });
+
+    ipcMain.on(IPC.OVERLAY_USE_IGNORED, () => {
+      const ignored = this.ignored;
+      this.hideIgnored();
+      ignored?.use();
     });
 
     ipcMain.on(IPC.OVERLAY_APPROVAL_REPLY, (_event, response: ApprovalResponse) => {
@@ -158,15 +170,38 @@ export class OverlayBridge {
     return this.question;
   }
 
+  /** Words that were taken for background talk, with a button to use them after all. */
+  showIgnored(words: string, use: () => void): void {
+    if (this.ignored) clearTimeout(this.ignored.timer);
+    this.ignored = { use, timer: setTimeout(() => this.hideIgnored(), IGNORED_MS) };
+    this.send(IPC.OVERLAY_IGNORED, words);
+    this.updateButtons();
+  }
+
+  hideIgnored(): void {
+    if (!this.ignored) return;
+    clearTimeout(this.ignored.timer);
+    this.ignored = null;
+    this.send(IPC.OVERLAY_IGNORED, null, false);
+    this.updateButtons();
+  }
+
+  /** Cards say whether they can be answered by voice right now. */
+  setListening(hint: ListeningHint): void {
+    this.listening = hint;
+    this.send(IPC.OVERLAY_LISTENING, hint, false);
+  }
+
   /** Buttons on drawings and questions need the pointer; Esc closes both. */
   private updateButtons(): void {
-    const open = this.drawing || this.question;
+    const open = this.drawing || this.question || this.ignored !== null;
     if (open && !this.watchTimer) {
       this.watchTimer = setInterval(() => {
         // While a card is open the whole overlay takes clicks.
         if (!this.card) this.windows.setOverlayHot(this.windows.isPointerOverOverlay(this.bars));
         if (!this.isEscapePressed()) return;
         this.clearDrawing();
+        this.hideIgnored();
         if (this.question) {
           this.showQuestion(null);
           this.onQuestionClosed();
@@ -195,8 +230,9 @@ export class OverlayBridge {
   requestApproval(req: ApprovalRequest): Promise<ApprovalResponse> {
     return new Promise<ApprovalResponse>((resolve) => {
       this.pendingApprovals.set(req.id, resolve);
-      this.card = { id: req.id, since: Date.now() };
+      this.card = { id: req.id, since: Date.now(), asks: req.title };
       this.windows.setOverlayInteractive(true);
+      this.send(IPC.OVERLAY_LISTENING, this.listening);
       this.send(IPC.OVERLAY_SHOW_APPROVAL, req);
     });
   }
@@ -204,13 +240,14 @@ export class OverlayBridge {
   requestClarification(prompt: ClarificationPrompt): Promise<ClarificationResponse> {
     return new Promise<ClarificationResponse>((resolve) => {
       this.pendingClarifications.set(prompt.id, resolve);
-      this.card = { id: prompt.id, since: Date.now() };
+      this.card = { id: prompt.id, since: Date.now(), asks: prompt.message };
       this.windows.setOverlayInteractive(true);
+      this.send(IPC.OVERLAY_LISTENING, this.listening);
       this.send(IPC.OVERLAY_SHOW_CLARIFICATION, prompt);
     });
   }
 
-  openCard(): { id: string; since: number } | null {
+  openCard(): { id: string; since: number; asks: string } | null {
     return this.card;
   }
 

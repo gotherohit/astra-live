@@ -100,6 +100,10 @@ export type AskMode = 'careful' | 'balanced' | 'handsfree';
 
 export interface AppSettings {
   askMode: AskMode;
+  /** Switch listening off while a task runs. */
+  muteWhileWorking: boolean;
+  /** Check whether words were said to Astra Live, or by a TV or other people. */
+  noisyRoom: boolean;
   /** Silent by default: Astra Live only speaks when explicitly enabled. */
   voiceRepliesEnabled: boolean;
   /** Whether the 1 fps screen capture stream is currently active. */
@@ -141,7 +145,9 @@ export interface LiveStatus {
   providerConfig: ProviderConfigSummary;
   settings: AppSettings;
   captureStats: CaptureStats;
-  /** Keys that start and stop listening; null when other programs have taken them all. */
+  /** Connected, but nothing from the microphone is used. */
+  micMuted: boolean;
+  /** Keys that switch listening on and off; null when other programs have taken them all. */
   shortcut: string | null;
 }
 
@@ -299,6 +305,13 @@ export interface ClarificationPrompt {
 export interface ClarificationResponse {
   id: string;
   text: string | null;
+}
+
+/** Shown on a card, so the user knows whether they can answer by voice. */
+export interface ListeningHint {
+  /** Null when no voice session is open. */
+  listening: boolean | null;
+  shortcut: string | null;
 }
 
 export interface OverlayCaption {

@@ -1,4 +1,4 @@
-# Astra Live `v0.1.0-beta.14`
+# Astra Live `v0.1.0-beta.15`
 
 > [!WARNING]
 > **Early Public Beta (Work in Progress):** Astra Live is under active development and still has rough edges — including voice recognition tuning, multi-monitor edge cases, and occasional misclicks on complex web UIs. Significant improvements are planned. Please test carefully and share feedback or bug reports!
@@ -27,6 +27,8 @@
 - **Ask before acting**: Careful, Balanced (default) or Hands-free. Payments, passwords and system changes always ask. Approve by voice ("yes" / "no") or with the card.
 - **Fast model first** (ChatGPT brain): A quick model handles simple requests and hands harder work, such as detailed drawings, to the model you choose.
 - **Keeps up with new models**: If a provider retires a model, Astra Live switches to the next best one and tells you.
+- **Listening off without stopping**: The shortcut switches the microphone off while a task goes on. Questions and approvals still appear, and say whether listening is on.
+- **Noisy room** (optional): With a TV or other people nearby, checks that words were meant for Astra Live before acting on them.
 - **Uses the keys you saved in Astra**: Read-only, including keys Astra protects with Windows (`/keys secure`). A key you type into Astra Live is saved in `~/.astra/live-config.json` and used first.
 
 How it works inside: [docs/hear-target-see.md](docs/hear-target-see.md).
@@ -53,7 +55,7 @@ If you prefer to verify the download or build it yourself:
 
 - **Verify SHA-256 checksum** (compare against the checksum posted on the GitHub Release):
   ```powershell
-  Get-FileHash .\Astra-Live-Setup-0.1.0-beta.14.exe -Algorithm SHA256
+  Get-FileHash .\Astra-Live-Setup-0.1.0-beta.15.exe -Algorithm SHA256
   ```
 - **Or run directly from source**:
   ```bash
@@ -65,7 +67,9 @@ If you prefer to verify the download or build it yourself:
 ### Shortcuts & Controls
 
 - **Live model** (Settings → Voice Ear, for Gemini Live and OpenAI Realtime): leave it on Auto, pick another live model, or type its name. It is tested before it is saved.
-- **`Ctrl+Shift+Space`**: Toggle voice listening globally. If another program already uses it, Astra Live takes `Alt+Shift+Space` (or `Ctrl+Shift+F9`) and tells you.
+- **`Ctrl+Shift+Space`**: Switch listening on or off from any app. A running task goes on; `Esc` or "stop" ends it. An amber microphone with a line through it means listening is off. Choose other keys in **Settings → Listening on / off**. If another program already uses it, Astra Live takes `Alt+Shift+Space` (or `Ctrl+Shift+F9`) and tells you.
+- **Listening off while working** (Settings, off by default): Listening goes off shortly after a task starts and comes back when it ends. When a card asks something, press the shortcut to answer by voice, or use the card.
+- **Noisy room** (Settings, off by default): A small, quick model checks whether words were meant for Astra Live. It gets the words, the running task, your recent requests and any open question. The words go to the service that already hears your microphone, or with Local Whisper to your Action Brain's service. The check usually takes under a second, and two to three with Local Whisper and the ChatGPT brain. Saying "stop" and answering an approval with "yes" or "no" skip it. Ignored words are shown for a few seconds: say them again or click **Use it**.
 - **`Esc` or deliberate mouse movement**: Immediately pause automation and take control.
 - **Orb emblem click / drag**: Click to expand/collapse the panel; drag to reposition anywhere on screen.
 - **Expand button (`⌘`)**: Open the **Activity** and **Settings** tabs (Voice Ear, Action Brain, Local Whisper installer, API keys, Voice Replies, Screen Stream, Session History).
@@ -95,7 +99,7 @@ npm run dist:win    # Build Windows x64 NSIS installer (release/Astra-Live-Setup
 
 ## Release & Code Signing Roadmap
 
-Tagging a release (e.g. `git tag v0.1.0-beta.14 && git push origin v0.1.0-beta.14`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build, test, and publish `Astra-Live-Setup-<version>.exe` and `SHA256SUMS.txt` on Windows x64.
+Tagging a release (e.g. `git tag v0.1.0-beta.15 && git push origin v0.1.0-beta.15`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build, test, and publish `Astra-Live-Setup-<version>.exe` and `SHA256SUMS.txt` on Windows x64.
 
 Once Astra Live graduates from early beta, Windows Authenticode code signing (via Azure Trusted Signing, SignPath, or another trusted signing provider) will be enabled in the release workflow so installers run cleanly without SmartScreen or Smart App Control warnings.
 

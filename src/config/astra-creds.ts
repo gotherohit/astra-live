@@ -9,6 +9,7 @@ import type {
   ProviderConfigSummary,
   RealtimeProvider
 } from '../shared/types';
+import { DEFAULT_SHORTCUT, shortcutProblem } from '../shared/shortcut';
 import { AstraSecureKeys } from './astra-secure-keys';
 
 export interface ResolvedCredentials {
@@ -45,6 +46,12 @@ export interface ResolvedCredentials {
   /** A quick model starts each ChatGPT task; the chosen one takes over if it gets stuck. */
   fastModelFirst: boolean;
   askMode: AskMode;
+  /** Switch listening off while a task runs. */
+  muteWhileWorking: boolean;
+  /** Check whether words were said to Astra Live at all. */
+  noisyRoom: boolean;
+  /** Keys that switch listening on and off. */
+  shortcut: string;
 }
 
 export interface LiveConfigFile {
@@ -74,6 +81,9 @@ export interface LiveConfigFile {
   visibleInRecordings?: boolean;
   fastModelFirst?: boolean;
   askMode?: AskMode;
+  muteWhileWorking?: boolean;
+  noisyRoom?: boolean;
+  shortcut?: string;
 }
 
 /** Anything unexpected in the file means the middle way, never the loosest. */
@@ -307,6 +317,8 @@ export function loadAstraCredentials(options?: {
   const preferredBrain: BrainMode =
     savedBrain && VALID_BRAINS.includes(savedBrain) ? savedBrain : 'gemini-vision';
 
+  const savedShortcut = asNonEmptyString(liveCfg?.shortcut);
+
   return {
     geminiApiKey: gemini.key,
     openaiApiKey: openai.key,
@@ -381,7 +393,10 @@ export function loadAstraCredentials(options?: {
     onboardingCompleted: liveCfg?.onboardingCompleted === true,
     visibleInRecordings: liveCfg?.visibleInRecordings === true,
     fastModelFirst: liveCfg?.fastModelFirst !== false,
-    askMode: toAskMode(liveCfg?.askMode)
+    askMode: toAskMode(liveCfg?.askMode),
+    muteWhileWorking: liveCfg?.muteWhileWorking === true,
+    noisyRoom: liveCfg?.noisyRoom === true,
+    shortcut: savedShortcut && !shortcutProblem(savedShortcut) ? savedShortcut : DEFAULT_SHORTCUT
   };
 }
 

@@ -55,6 +55,11 @@
             />
           </svg>
           <span class="spark-badge hidden" id="spark-glyph"></span>
+          <span class="mic-badge hidden" id="mic-badge" role="img">
+            <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+              <rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10v2a7 7 0 0 0 14 0v-2" /><line x1="12" y1="19" x2="12" y2="22" /><line class="mic-slash" x1="3.5" y1="3" x2="20.5" y2="21" />
+            </svg>
+          </span>
         </button>
 
         <!-- Mode 1: Idle / Paused input -->
@@ -80,6 +85,7 @@
         <div id="capsule-acting-view" class="capsule-center acting-view hidden">
           <div class="acting-text-row">
             <span id="acting-title" class="acting-title">Working…</span>
+            <span id="mic-off-pill" class="mic-off-pill hidden">Listening off</span>
           </div>
           <div id="acting-sub" class="acting-sub"></div>
           <div class="progress-track">
@@ -94,6 +100,7 @@
               <rect x="9" y="2" width="6" height="12" rx="3" />
               <path d="M5 10v2a7 7 0 0 0 14 0v-2" />
               <line x1="12" y1="19" x2="12" y2="22" />
+              <line class="mic-slash" x1="3.5" y1="3" x2="20.5" y2="21" />
             </svg>
           </button>
           <button id="btn-pause" class="capsule-icon-btn hidden" type="button" title="Pause / Resume">
@@ -344,6 +351,29 @@
               </select>
             </div>
             <div id="ask-hint" class="ask-hint"></div>
+          </div>
+
+          <div class="glass-card compact-card">
+            <div class="ask-row">
+              <span class="ask-title">Listening on / off</span>
+              <div class="shortcut-row">
+                <button id="btn-shortcut" class="shortcut-keys" type="button" title="Click, then press the new keys"></button>
+                <button id="btn-shortcut-reset" class="mini-pill hidden" type="button">Default</button>
+              </div>
+            </div>
+            <div id="shortcut-hint" class="ask-hint" role="status"></div>
+            <label class="mini-toggle listen-toggle">
+              <input type="checkbox" id="toggle-mute-working" />
+              <span class="mini-switch"></span>
+              <span>Listening off while working</span>
+            </label>
+            <div class="ask-hint">When a task starts, listening goes off, and comes back when it ends. The shortcut turns it on in between.</div>
+            <label class="mini-toggle listen-toggle">
+              <input type="checkbox" id="toggle-noisy" />
+              <span class="mini-switch"></span>
+              <span>Noisy room</span>
+            </label>
+            <div id="noisy-hint" class="ask-hint">For a TV or other people nearby. Checks whether words were meant for Astra Live, which takes about a second. What it leaves out is shown, and you can still use it.</div>
           </div>
 
           <div class="glass-card compact-card">

@@ -38,6 +38,25 @@ It replaces fixed timers and one-off guesses with three rules.
 - App names (and, for local Whisper only, open window titles) are given to the recogniser as
   vocabulary. Window titles never go to a cloud speech service.
 
+### Listening off, and noisy rooms
+
+Volume cannot tell a TV from a person, so there are two answers.
+
+- **Listening off** (`LiveSessionManager.setMuted`). The task and the voice connection stay. The
+  service gets two seconds of silence, so that the last sentence ends, and then one short piece of
+  silence a second: Gemini hangs up after about two minutes without any sound. No sound from
+  the room is sent.
+- **Noisy room** (`src/brain/for-me.ts`). A small model answers one question: were these words said
+  to Astra Live? It gets the words, the running task, recent requests and any open question. The
+  words go to no new service: the one that hears the microphone is asked, or the Action Brain's
+  when speech is recognised on this PC. The title of the window in front is added only when that
+  service sees the screen anyway.
+  - "Stop" and a plain yes or no to an approval never wait for the check.
+  - Saying the same thing again within 20 seconds is believed.
+  - Without an answer in three seconds, or without a small model to ask, only words that begin like a
+    request count.
+  - Starting before the end of a sentence is off, because nobody has checked the words yet.
+
 ## 2. Targeting (`src/driver/ui-map.ts`, `src/brain/targeting.ts`)
 
 - UI Automation runs in a worker thread. An app that hangs cannot freeze Astra Live.

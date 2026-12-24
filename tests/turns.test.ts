@@ -55,6 +55,17 @@ function makePlanner(tool?: (call: ToolCallRequest) => Promise<Partial<ToolExecu
 const creds = { codexBrainModel: 'auto', openaiApiKey: 'k', openaiBrainModel: 'm' } as never;
 
 describe('goals on the ChatGPT brain', () => {
+  it('answers a short question beside a running goal without disturbing it', async () => {
+    const codex = fakeCodex();
+    const callbacks = { executeTool: async () => ({}) as never, captureObservation: async () => ({ frame, contextText: '' }), onStatus: () => {} };
+    const goal = codex.runGoal('SLOW', callbacks, new AbortController().signal, 'big');
+    const answer = await codex.ask('Is it yes?', AbortSignal.timeout(5000));
+    expect(answer).toMatch(/^t\d+:small-mini got: Is it yes\?$/);
+    expect(await goal).toBe('slow done');
+    await expect(codex.ask('HANG', AbortSignal.timeout(50))).rejects.toThrow('no answer');
+    await expect(codex.ask('FAIL', AbortSignal.timeout(5000))).rejects.toThrow('no answer');
+  });
+
   it('uses a clean thread per goal and mentions earlier goals only as background', async () => {
     const { planner } = makePlanner();
     const first = await planner.runTask('find the blue shirt', 'chatgpt-sub', creds);

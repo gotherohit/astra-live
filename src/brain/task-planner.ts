@@ -175,6 +175,15 @@ export class TaskPlanner {
     return this.active?.goal ?? null;
   }
 
+  /** What the user asked for lately, oldest first. */
+  recentGoals(): string[] {
+    return this.recent.filter((r) => Date.now() - r.at < REMEMBER_MS).map((r) => r.goal);
+  }
+
+  askChatGPT(question: string, signal: AbortSignal): Promise<string> {
+    return this.codex.ask(question, signal);
+  }
+
   /** Resolves to null when the words were added to the goal that is already running. */
   async runTask(words: string, mode: PlannedMode, creds: ResolvedCredentials): Promise<string | null> {
     const goal = normalizeVoiceCommand(words);

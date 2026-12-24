@@ -34,7 +34,7 @@ import type {
 import { getDefaultAstraDir } from '../config/astra-creds';
 import { MODEL_ID, modelList } from '../config/model-list';
 import { checkLiveModel, listLiveModels, type LiveProvider } from '../brain/live-check';
-import { HotkeyManager, PREFERRED_SHORTCUT } from './hotkeys';
+import { HotkeyManager } from './hotkeys';
 import { OverlayBridge } from './overlay-bridge';
 import { runPhase1SmokeTest } from './smoke-test';
 import { TrayManager } from './tray';
@@ -76,6 +76,8 @@ class AstraLiveApp {
   private progress: number | null = null;
   private activitySteps: ActivityStep[] = [];
   private isSpeaking = false;
+  private shownListening: boolean | null | undefined;
+  private shownShortcut: string | null = null;
   private chatgptAuth: ChatGPTAuthState = 'signed_out';
   private settings: AppSettings = {
     voiceRepliesEnabled: false, // Silent by default
@@ -84,6 +86,8 @@ class AstraLiveApp {
     visibleInRecordings: false,
     fastModelFirst: true,
     askMode: 'balanced',
+    muteWhileWorking: false,
+    noisyRoom: false,
     provider: 'gemini',
     brainMode: 'gemini-vision'
   };
@@ -96,6 +100,8 @@ class AstraLiveApp {
     this.settings.visibleInRecordings = this.creds.visibleInRecordings;
     this.settings.fastModelFirst = this.creds.fastModelFirst;
     this.settings.askMode = this.creds.askMode;
+    this.settings.muteWhileWorking = this.creds.muteWhileWorking;
+    this.settings.noisyRoom = this.creds.noisyRoom;
 
     this.windows.createWindows();
     this.windows.setVisibleInRecordings(this.settings.visibleInRecordings);
@@ -138,14 +144,20 @@ class AstraLiveApp {
       onSessionClosed: (reason) => {
         this.isSpeaking = false;
         this.sendToOrb(IPC.ORB_MIC_CONTROL, { active: false, sampleRate: 16000 });
-        if (this.state !== 'paused') {
+        if (this.session.isBusy()) {
+          this.overlay.showCaption({ text: `Voice disconnected. The task goes on.${this.talkHint()}`, tone: 'info', ttlMs: 5000 });
+          this.broadcastStatus();
+        } else if (this.state !== 'paused') {
           this.setState('idle', reason ? `Disconnected (${reason})` : 'Ready');
         } else {
           this.broadcastStatus();
         }
-      }
+      },
+      onMuteChange: () => this.broadcastStatus()
     });
     this.session.setAskMode(this.settings.askMode);
+    this.session.setMuteWhileWorking(this.settings.muteWhileWorking);
+    this.session.setNoisyRoom(this.settings.noisyRoom);
 
     this.tray = new TrayManager({
       onToggleListen: () => {
@@ -167,7 +179,7 @@ class AstraLiveApp {
     });
 
     this.tray.init(this.getStatus());
-    this.hotkeys.register(() => {
+    this.hotkeys.register(this.creds.shortcut, () => {
       void this.toggleListen();
     });
     this.registerIpc();
@@ -269,7 +281,7 @@ class AstraLiveApp {
         this.overlay.setAiCursor({ visible: false });
         this.setState(this.session.isConnected() ? 'listening' : 'idle', 'Stopped');
       } else if (this.session.isConnected() || this.state === 'listening') {
-        void this.toggleListen();
+        this.stopListening();
       }
     });
 
@@ -534,6 +546,16 @@ class AstraLiveApp {
       app.quit();
     });
 
+    ipcMain.on(IPC.ORB_PRESSING_SHORTCUT, (_event, pressing: boolean) => this.hotkeys.pause(Boolean(pressing)));
+
+    ipcMain.handle(IPC.ORB_SET_SHORTCUT, (_event, keys: string) => {
+      const error = this.hotkeys.change(String(keys));
+      if (!error) saveLiveConfig({ shortcut: String(keys) });
+      this.creds = loadAstraCredentials();
+      this.broadcastStatus();
+      return { status: this.getStatus(), ...(error ? { error } : {}) };
+    });
+
     ipcMain.on(IPC.ORB_DRAG_MOVE, (_event, delta: { dx: number; dy: number }) => {
       if (typeof delta?.dx === 'number' && typeof delta?.dy === 'number') {
         this.windows.moveOrbBy(delta.dx, delta.dy);
@@ -543,9 +565,10 @@ class AstraLiveApp {
 
   private reportShortcut(): void {
     const { shortcut } = this.hotkeys;
-    if (shortcut === PREFERRED_SHORTCUT) return;
+    const wanted = this.creds.shortcut;
+    if (shortcut === wanted) return;
     const text = shortcut
-      ? `Another program uses ${PREFERRED_SHORTCUT}. Press ${shortcut} to talk to Astra Live.`
+      ? `Another program uses ${wanted}. Press ${shortcut} to talk to Astra Live.`
       : 'Other programs use the voice shortcuts. Click the microphone to talk to Astra Live.';
     console.log(`[Shortcut] ${text}`);
     // After the messages of connecting.
@@ -562,6 +585,7 @@ class AstraLiveApp {
       activitySteps: this.activitySteps.slice(-12),
       isSpeaking: this.isSpeaking,
       sessionConnected: this.session?.isConnected() ?? false,
+      micMuted: this.session?.isMuted() ?? false,
       chatgptAuth: this.chatgptAuth,
       localWhisper: this.localWhisper.getStatus(this.creds),
       updateInfo: this.updater.getInfo(),
@@ -646,9 +670,10 @@ class AstraLiveApp {
     const listening = this.session.isConnected();
     this.setState(listening ? 'listening' : 'paused', 'You have control');
     const why = reason === 'escape' ? 'Esc pressed' : 'mouse moved';
+    const next = this.session.isMuted() ? `Listening is off.${this.talkHint()}` : 'Say what to do next.';
     this.overlay.showCaption({
       text: listening
-        ? `Stopped (${why}) — you have control. Say what to do next.`
+        ? `Stopped (${why}) — you have control. ${next}`
         : `Paused (${why}) — you have control`,
       tone: 'paused',
       ttlMs: 3200
@@ -662,16 +687,33 @@ class AstraLiveApp {
     return Boolean(this.creds.openaiApiKey);
   }
 
+  private talkHint(): string {
+    return this.hotkeys.shortcut ? ` Press ${this.hotkeys.shortcut} to talk.` : '';
+  }
+
+  private stopListening(): void {
+    this.session.stop();
+    this.sendToOrb(IPC.ORB_MIC_CONTROL, { active: false, sampleRate: 16000 });
+    this.setState('idle', 'Ready');
+    this.overlay.showCaption({ text: 'Listening off', tone: 'info', ttlMs: 1800 });
+  }
+
+  /** Switches listening on and off. A task that is running is never stopped by it. */
   private async toggleListen(): Promise<void> {
-    if (this.state === 'listening' || this.state === 'acting' || this.session.isConnected()) {
-      this.session.stop();
-      this.sendToOrb(IPC.ORB_MIC_CONTROL, { active: false, sampleRate: 16000 });
-      this.setState('idle', 'Ready');
+    const connected = this.session.isConnected();
+    if (connected && (this.session.isMuted() || this.session.isBusy())) {
+      const off = !this.session.isMuted();
+      this.session.setMuted(off);
       this.overlay.showCaption({
-        text: 'Astra Live standing by',
-        tone: 'info',
-        ttlMs: 1800
+        text: off ? `Listening off — the task goes on.${this.talkHint()}` : 'Listening on — go ahead',
+        tone: off ? 'paused' : 'success',
+        ttlMs: off ? 3600 : 1800
       });
+      return;
+    }
+    const busy = this.session.isBusy();
+    if (connected || (this.state === 'listening' && !busy)) {
+      this.stopListening();
       return;
     }
 
@@ -713,11 +755,11 @@ class AstraLiveApp {
           });
           return;
         }
-        this.setState('listening', 'Starting Local Whisper…');
+        if (!busy) this.setState('listening', 'Starting Local Whisper…');
         const started = await this.localWhisper.start(this.creds);
         this.broadcastStatus();
         if (!started.running) {
-          this.setState('idle', 'Local Whisper failed');
+          if (!this.session.isBusy()) this.setState('idle', 'Local Whisper failed');
           this.overlay.showCaption({
             text: `Could not start Local Whisper: ${started.detail}`,
             tone: 'warning',
@@ -759,7 +801,7 @@ class AstraLiveApp {
       if (this.settings.screenStreamEnabled) {
         this.updateSettings({ screenStreamEnabled: false });
       }
-      this.setState('idle', `Error: ${msg.slice(0, 64)}`);
+      if (!this.session.isBusy()) this.setState('idle', `Error: ${msg.slice(0, 64)}`);
       this.overlay.showCaption({
         text: `Could not connect: ${msg}`,
         tone: 'warning',
@@ -819,6 +861,16 @@ class AstraLiveApp {
       this.session?.setAskMode(this.settings.askMode);
     }
 
+    if (partial.muteWhileWorking !== undefined) {
+      saveLiveConfig({ muteWhileWorking: this.settings.muteWhileWorking });
+      this.session?.setMuteWhileWorking(this.settings.muteWhileWorking);
+    }
+
+    if (partial.noisyRoom !== undefined) {
+      saveLiveConfig({ noisyRoom: this.settings.noisyRoom });
+      this.session?.setNoisyRoom(this.settings.noisyRoom);
+    }
+
     if (partial.visibleInRecordings !== undefined) {
       this.windows.setVisibleInRecordings(this.settings.visibleInRecordings);
       saveLiveConfig({ visibleInRecordings: this.settings.visibleInRecordings });
@@ -869,6 +921,12 @@ class AstraLiveApp {
     const status = this.getStatus();
     this.tray?.update(status);
     this.sendToOrb(IPC.ORB_STATUS_CHANGED, status);
+    const listening = status.sessionConnected ? !status.micMuted : null;
+    if (this.overlay && (listening !== this.shownListening || status.shortcut !== this.shownShortcut)) {
+      this.shownListening = listening;
+      this.shownShortcut = status.shortcut;
+      this.overlay.setListening({ listening, shortcut: status.shortcut });
+    }
     const welcomeWin = this.windows.getWelcomeWindow();
     if (welcomeWin && !welcomeWin.isDestroyed()) {
       welcomeWin.webContents.send(IPC.ORB_STATUS_CHANGED, status);

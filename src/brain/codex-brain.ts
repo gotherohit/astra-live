@@ -217,6 +217,8 @@ export class CodexBrainClient {
   private readonly spares = new Map<string, Promise<string>>();
   private warm: string[] = [];
   private active: ActiveTurn | null = null;
+  /** Short questions beside the goal, by thread. */
+  private readonly questions = new Map<string, { reply: string; done: (reply: string | null) => void }>();
 
   /** `findCli` is replaceable so tests can talk to a stand-in server. */
   constructor(private readonly findCli: () => CodexCommandSpec | null = findCodexCli) {}
@@ -328,6 +330,28 @@ export class CodexBrainClient {
     }
   }
 
+  /** One short answer from the quick model, without tools or pictures. A running goal is not touched. */
+  async ask(question: string, signal: AbortSignal): Promise<string> {
+    const { first } = await this.chooseModels('auto', true);
+    const threadId = await this.startThread(first, false);
+    try {
+      return await new Promise<string>((resolve, reject) => {
+        const fail = () => reject(new Error('ChatGPT gave no answer.'));
+        if (signal.aborted) return fail();
+        signal.addEventListener('abort', fail, { once: true });
+        this.questions.set(threadId, { reply: '', done: (reply) => (reply === null ? fail() : resolve(reply)) });
+        this.request('turn/start', {
+          threadId,
+          effort: 'low',
+          input: [{ type: 'text', text: question, text_elements: [] }]
+        }).catch(reject);
+      });
+    } finally {
+      this.questions.delete(threadId);
+      if (this.ready) void this.request('thread/unsubscribe', { threadId }).catch(() => {});
+    }
+  }
+
   /** Adds the user's words to the running goal. False when it is too late for that. */
   async steer(text: string): Promise<boolean> {
     const active = this.active;
@@ -351,6 +375,8 @@ export class CodexBrainClient {
     const error = new Error(reason ?? 'Codex closed');
     for (const cb of [...this.pending.values()]) cb({ error });
     this.pending.clear();
+    for (const question of this.questions.values()) question.done(null);
+    this.questions.clear();
     const active = this.active;
     this.active = null;
     active?.abort.abort();
@@ -476,8 +502,8 @@ export class CodexBrainClient {
     this.ready = true;
   }
 
-  private async startThread(model: string): Promise<string> {
-    const dynamicTools = [...DESKTOP_TOOLS.filter((t) => t.name !== 'stop_session'), HAND_OVER_TOOL, FINISH_TOOL].map(
+  private async startThread(model: string, withTools = true): Promise<string> {
+    const dynamicTools = !withTools ? [] : [...DESKTOP_TOOLS.filter((t) => t.name !== 'stop_session'), HAND_OVER_TOOL, FINISH_TOOL].map(
       (tool) => ({
         type: 'function',
         name: tool.name,
@@ -494,8 +520,8 @@ export class CodexBrainClient {
       sandbox: 'read-only',
       approvalPolicy: 'never',
       environments: [],
-      baseInstructions: BASE_INSTRUCTIONS,
-      developerInstructions: 'Use only the desktop tools.', // must not be empty when isolated
+      baseInstructions: withTools ? BASE_INSTRUCTIONS : 'Answer the question in one word.',
+      developerInstructions: withTools ? 'Use only the desktop tools.' : 'Use no tools.', // must not be empty when isolated
       // Only our tools, called directly. Otherwise Codex wraps them in a script that
       // turns pictures into text the model cannot see, and adds the user's own Codex
       // plugins, among them a computer control that knows nothing of our approvals.
@@ -545,6 +571,13 @@ export class CodexBrainClient {
   private handleServerEvent(msg: Record<string, unknown>): void {
     const { id } = msg;
     const params = (msg.params ?? {}) as Record<string, unknown>;
+    const question = this.questions.get(String(params.threadId));
+    if (question) {
+      const item = params.item as { type?: string; text?: string } | undefined;
+      if (msg.method === 'item/completed' && item?.type === 'agentMessage') question.reply = item.text ?? '';
+      if (msg.method === 'turn/completed') question.done(question.reply || null);
+      return;
+    }
     // Every goal has its own thread, so events of an earlier goal are easy to tell apart.
     const active = this.active?.threadId === params.threadId ? this.active : null;
 

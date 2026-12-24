@@ -41,6 +41,10 @@ export interface AstraOrbAPI {
   openHistory: () => void;
   closeApp: () => void;
   dragMove: (dx: number, dy: number) => void;
+  /** While true, the current shortcut does nothing, so it can be pressed as the new one. */
+  pressingShortcut: (pressing: boolean) => void;
+  /** With an error, the old shortcut still works. */
+  setShortcut: (shortcut: string) => Promise<{ status: LiveStatus; error?: string }>;
   onStatusChanged: (callback: (status: LiveStatus) => void) => () => void;
   onAudioOutput: (callback: (payload: AudioChunkPayload) => void) => () => void;
   onAudioStop: (callback: () => void) => () => void;
@@ -71,6 +75,8 @@ const api: AstraOrbAPI = {
   runSmokeTest: () => ipcRenderer.invoke(IPC.ORB_RUN_SMOKE_TEST),
   openHistory: () => ipcRenderer.send(IPC.ORB_OPEN_HISTORY),
   closeApp: () => ipcRenderer.send(IPC.ORB_CLOSE_APP),
+  pressingShortcut: (pressing) => ipcRenderer.send(IPC.ORB_PRESSING_SHORTCUT, pressing),
+  setShortcut: (shortcut) => ipcRenderer.invoke(IPC.ORB_SET_SHORTCUT, shortcut),
   dragMove: (dx, dy) => ipcRenderer.send(IPC.ORB_DRAG_MOVE, { dx, dy }),
   onStatusChanged: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, status: LiveStatus) => {

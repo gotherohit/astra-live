@@ -25,6 +25,8 @@ export const IPC = {
   ORB_MIC_PROBLEM: 'orb:mic-problem',
   ORB_CLOSE_APP: 'orb:close-app',
   ORB_DRAG_MOVE: 'orb:drag-move',
+  ORB_PRESSING_SHORTCUT: 'orb:pressing-shortcut',
+  ORB_SET_SHORTCUT: 'orb:set-shortcut',
 
   // History viewer -> Main
   HISTORY_LIST: 'history:list',
@@ -52,12 +54,15 @@ export const IPC = {
   OVERLAY_CLOSE_CARD: 'overlay:close-card',
   OVERLAY_QUESTION: 'overlay:question',
   OVERLAY_ASK_CLOSE: 'overlay:ask-close',
+  OVERLAY_LISTENING: 'overlay:listening',
+  OVERLAY_IGNORED: 'overlay:ignored',
 
   // Overlay -> Main
   OVERLAY_BARS: 'overlay:bars',
   OVERLAY_EMPTY: 'overlay:empty',
   OVERLAY_DRAWING_CLOSED: 'overlay:drawing-closed',
   OVERLAY_QUESTION_CLOSED: 'overlay:question-closed',
+  OVERLAY_USE_IGNORED: 'overlay:use-ignored',
   OVERLAY_APPROVAL_REPLY: 'overlay:approval-reply',
   OVERLAY_CLARIFICATION_REPLY: 'overlay:clarification-reply'
 } as const;
